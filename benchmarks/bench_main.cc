@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <cstdint>
 #include <filesystem>
 #include <iomanip>
@@ -9,6 +11,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -70,12 +73,40 @@ void ComputePercentiles(std::vector<double>& latencies_us, BenchResult* res) {
   res->p99_us = at(0.99);
 }
 
-void PrintResults(const std::vector<BenchResult>& results) {
+void PrintJson(const Options& options, size_t keys, const std::vector<BenchResult>& results,
+               const DBStats& stats, uint64_t rejected, uint64_t block_requests) {
+  // Benchmark names are fixed identifiers defined below.
+  std::cout << std::setprecision(10)
+            << "{\n  \"schema\": 1, \"keys\": " << keys
+            << ", \"key_bytes\": 16, \"value_bytes\": 100, \"sync\": false,"
+            << "\n  \"bloom_bits_per_key\": " << options.bloom_bits_per_key
+            << ", \"cache_bytes\": " << options.block_cache_size
+            << ", \"missing_bloom_rejects\": " << rejected
+            << ", \"missing_cache_probes\": " << block_requests
+            << ",\n  \"compactions\": " << stats.compactions_completed
+            << ", \"compaction_io_bytes\": " << stats.bytes_compacted
+            << ", \"workloads\": [\n";
+  for (size_t i = 0; i < results.size(); ++i) {
+    const auto& r = results[i];
+    std::cout << "    {\"name\": \"" << r.name << "\", \"ops\": " << r.ops
+              << ", \"seconds\": " << r.elapsed_sec
+              << ", \"ops_per_sec\": " << (r.ops / r.elapsed_sec)
+              << ", \"mib_per_sec\": " << r.mb_per_sec
+              << ", \"p50_us\": " << r.p50_us << ", \"p95_us\": " << r.p95_us
+              << ", \"p99_us\": " << r.p99_us << "}"
+              << (i + 1 == results.size() ? "\n" : ",\n");
+  }
+  std::cout << "  ]\n}\n";
+}
+
+void PrintResults(const Options& opts, const std::vector<BenchResult>& results) {
   std::cout << "\n=======================================================================================\n";
-  std::cout << "  KestrelDB Benchmark Suite (16B keys, 100B values, FastLZ77 + 10-bit Bloom + 16-Shard LRU)\n";
+  std::cout << "  KestrelDB (16 B keys, 100 B values, WAL sync=false, FastLZ, "
+            << opts.bloom_bits_per_key << " bits/key, "
+            << (opts.block_cache_size >> 20) << " MiB cache)\n";
   std::cout << "=======================================================================================\n";
   std::cout << std::left << std::setw(22) << "Benchmark" << std::right
-            << std::setw(12) << "Ops/sec" << std::setw(12) << "MB/sec"
+            << std::setw(12) << "Ops/sec" << std::setw(12) << "MiB/sec"
             << std::setw(11) << "p50 (us)" << std::setw(11) << "p95 (us)"
             << std::setw(11) << "p99 (us)" << "\n";
   std::cout << "---------------------------------------------------------------------------------------\n";
@@ -94,8 +125,24 @@ void PrintResults(const std::vector<BenchResult>& results) {
 
 int main(int argc, char** argv) {
   size_t num_keys = 100000;
-  if (argc > 1) {
-    num_keys = std::stoull(argv[1]);
+  bool have_count = false, json = false;
+  Options opts;
+  opts.block_cache_size = 32 * 1024 * 1024;
+  for (int i = 1; i < argc; ++i) {
+    const std::string_view arg(argv[i]);
+    if (arg == "--json") json = true;
+    else if (arg == "--no-bloom") opts.bloom_bits_per_key = 0;
+    else if (arg == "--no-cache") opts.block_cache_size = 0;
+    else {
+      auto end = arg.data() + arg.size();
+      auto parsed = std::from_chars(arg.data(), end, num_keys);
+      if (have_count || parsed.ec != std::errc{} || parsed.ptr != end || num_keys < 100 ||
+          num_keys > std::vector<double>().max_size()) {
+        std::cerr << "Usage: kestreldb-bench [keys >= 100] [--json] [--no-bloom] [--no-cache]\n";
+        return 2;
+      }
+      have_count = true;
+    }
   }
   const size_t val_size = 100;
   const size_t entry_bytes = 16 + val_size;
@@ -103,15 +150,16 @@ int main(int argc, char** argv) {
   auto bench_root = std::filesystem::current_path() / ".kestreldb_tmp";
   std::error_code ec;
   std::filesystem::create_directories(bench_root, ec);
-  const std::string db_dir = (bench_root / "kestreldb_bench_run").string();
-  DB::DestroyDB(db_dir);
-
-  Options opts;
-  opts.create_if_missing = true;
-  opts.write_buffer_size = 4 * 1024 * 1024;
-  opts.block_cache_size = 32 * 1024 * 1024;
-  opts.bloom_bits_per_key = 10;
-  opts.compression = CompressionType::kFastLZ;
+  const std::string db_dir = (bench_root / ("bench-" +
+      std::to_string(Clock::now().time_since_epoch().count()))).string();
+  if (ec || !std::filesystem::create_directory(db_dir, ec)) {
+    std::cerr << "Could not create isolated benchmark directory\n";
+    return 1;
+  }
+  struct Cleanup {
+    std::string path;
+    ~Cleanup() { DB::DestroyDB(path); }
+  } cleanup{db_dir};
 
   std::unique_ptr<DB> db;
   Status s = DB::Open(opts, db_dir, &db);
@@ -182,7 +230,11 @@ int main(int argc, char** argv) {
   }
 
   // Flush & compact so reads exercise real SSTables + Block Cache + Bloom Filters
-  db->CompactAll();
+  s = db->CompactAll();
+  if (!s.ok()) {
+    std::cerr << "Compaction failed: " << s.ToString() << "\n";
+    return 1;
+  }
 
   // 3. Random Point Read (readrandom — SSTable + Block Cache)
   {
@@ -216,10 +268,10 @@ int main(int argc, char** argv) {
   }
 
   // 4. Negative Point Read (readmissing — Bloom Filter showcase)
-  uint64_t bloom_before = db->GetStats().bloom_rejects;
+  const auto before = db->GetStats();
   {
     BenchResult r;
-    r.name = "readmissing (bloom)";
+    r.name = "readmissing";
     r.ops = num_keys;
     std::vector<double> lats;
     lats.reserve(num_keys);
@@ -227,7 +279,7 @@ int main(int argc, char** argv) {
     std::string val;
     auto t_start = Clock::now();
     for (size_t i = 0; i < num_keys; ++i) {
-      // Missing key strictly within the SSTable key range to exercise Bloom filters.
+      // Interleave 17-byte misses with real keys. File-boundary gaps can be range-pruned.
       std::string missing_key = MakeKey(i) + "!";
       auto op0 = Clock::now();
       s = db->Get(ro, missing_key, &val);
@@ -240,11 +292,14 @@ int main(int argc, char** argv) {
     }
     auto t_end = Clock::now();
     r.elapsed_sec = std::chrono::duration<double>(t_end - t_start).count();
-    r.mb_per_sec = (static_cast<double>(num_keys) * 16.0 / (1024.0 * 1024.0)) / r.elapsed_sec;
+    r.mb_per_sec = (static_cast<double>(num_keys) * 17.0 / (1024.0 * 1024.0)) / r.elapsed_sec;
     ComputePercentiles(lats, &r);
     results.push_back(r);
   }
-  uint64_t bloom_after = db->GetStats().bloom_rejects;
+  const auto after = db->GetStats();
+  const auto rejected = after.bloom_rejects - before.bloom_rejects;
+  const auto block_requests = (after.cache_hits - before.cache_hits) +
+                              (after.cache_misses - before.cache_misses);
 
   // 5. Ordered Range Scan (1,000 scans x 100 keys)
   {
@@ -269,6 +324,10 @@ int main(int argc, char** argv) {
         ++total_scanned;
       }
       auto op1 = Clock::now();
+      if (!it->status().ok() || total_scanned != (i + 1) * scan_len) {
+        std::cerr << "Short or corrupt range scan: " << it->status().ToString() << "\n";
+        return 1;
+      }
       lats.push_back(std::chrono::duration<double, std::micro>(op1 - op0).count());
     }
     auto t_end = Clock::now();
@@ -332,21 +391,22 @@ int main(int argc, char** argv) {
     results.push_back(r);
   }
 
-  PrintResults(results);
-
-  auto st = db->GetStats();
+  const auto st = db->GetStats();
+  if (json) {
+    PrintJson(opts, num_keys, results, st, rejected, block_requests);
+    return 0;
+  }
+  PrintResults(opts, results);
   const uint64_t cache_total = st.cache_hits + st.cache_misses;
   const double hit_pct =
       cache_total > 0 ? 100.0 * static_cast<double>(st.cache_hits) / cache_total : 0.0;
   std::cout << "  Cache Hit Rate  : " << std::fixed << std::setprecision(2)
             << hit_pct << "% (" << st.cache_hits << " hits / " << st.cache_misses
             << " misses)\n";
-  std::cout << "  Bloom Rejects   : " << (bloom_after - bloom_before)
-            << " / " << num_keys << " negative lookups avoided disk I/O\n";
+  std::cout << "  Bloom Rejects   : " << rejected
+            << " / " << num_keys << " negative queries rejected by a filter\n";
   std::cout << "  Compactions Run : " << st.compactions_completed << " ("
-            << (st.bytes_compacted / (1024.0 * 1024.0)) << " MiB rewritten)\n\n";
+            << (st.bytes_compacted / (1024.0 * 1024.0)) << " MiB input + output)\n\n";
 
-  db.reset();
-  DB::DestroyDB(db_dir);
   return 0;
 }
