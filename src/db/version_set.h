@@ -85,7 +85,7 @@ class VersionEdit {
   void AddFile(int level, const FileMetadata& meta) {
     new_files_.emplace_back(level, meta);
   }
-  void DeleteFile(int level, uint64_t file_number) {
+  void RemoveFile(int level, uint64_t file_number) {
     deleted_files_.emplace(level, file_number);
   }
 
@@ -135,6 +135,9 @@ class VersionSet {
 
   // Recover existing LSM state from CURRENT + MANIFEST.
   Status Recover();
+
+  // Install the recovered snapshot only after every active WAL has validated.
+  Status StartManifest();
 
   // Persist a VersionEdit to MANIFEST and atomically install a new Version.
   Status LogAndApply(VersionEdit* edit);

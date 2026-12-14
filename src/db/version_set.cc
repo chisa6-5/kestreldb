@@ -126,6 +126,11 @@ class LevelFileIterator : public Iterator {
 
   void SkipEmptyForward() {
     while (!file_iter_ || !file_iter_->Valid()) {
+      if (file_iter_ && !file_iter_->status().ok()) {
+        status_ = file_iter_->status();
+        file_iter_.reset();
+        return;
+      }
       if (index_ + 1 >= files_.size()) {
         file_iter_.reset();
         return;
@@ -138,6 +143,11 @@ class LevelFileIterator : public Iterator {
 
   void SkipEmptyBackward() {
     while (!file_iter_ || !file_iter_->Valid()) {
+      if (file_iter_ && !file_iter_->status().ok()) {
+        status_ = file_iter_->status();
+        file_iter_.reset();
+        return;
+      }
       if (index_ == 0) {
         file_iter_.reset();
         return;
@@ -446,8 +456,9 @@ Status VersionSet::Recover() {
          (manifest_name.back() == '\r' || manifest_name.back() == '\n')) {
     manifest_name.pop_back();
   }
-  if (manifest_name.empty()) {
-    return Status::Corruption("Empty CURRENT file");
+  if (!manifest_name.starts_with("MANIFEST-") || manifest_name.size() <= 9 ||
+      manifest_name.find_first_not_of("0123456789", 9) != std::string::npos) {
+    return Status::Corruption("Invalid MANIFEST name in CURRENT");
   }
 
   std::string manifest_path =
@@ -459,12 +470,18 @@ Status VersionSet::Recover() {
   auto recovered = std::make_shared<Version>(options_.max_levels);
   std::string record;
   uint64_t max_file_num = 1;
+  bool has_snapshot = false;
 
   while (reader.ReadRecord(&record)) {
     VersionEdit edit;
     s = edit.DecodeFrom(record);
     if (!s.ok()) return s;
 
+    if (!has_snapshot && !(edit.has_log_number_ && edit.has_next_file_number_ &&
+                           edit.has_last_sequence_)) {
+      return Status::Corruption("MANIFEST does not start with a snapshot");
+    }
+    has_snapshot = true;
     if (edit.has_log_number_) log_number_ = edit.log_number_;
     if (edit.has_next_file_number_) next_file_number_ = edit.next_file_number_;
     if (edit.has_last_sequence_) last_sequence_ = edit.last_sequence_;
@@ -481,13 +498,22 @@ Status VersionSet::Recover() {
     }
 
     for (const auto& [level, meta] : edit.new_files_) {
-      if (level >= 0 && level < recovered->NumLevels()) {
-        recovered->MutableFiles(level).push_back(meta);
-        if (meta.file_number >= max_file_num) max_file_num = meta.file_number + 1;
+      if (level < 0 || level >= recovered->NumLevels()) {
+        return Status::InvalidArgument("max_levels is too small for this MANIFEST");
       }
+      ParsedInternalKey first, last;
+      if (!ParseInternalKey(meta.smallest, &first) || !ParseInternalKey(meta.largest, &last) ||
+          InternalKeyComparator::Compare(meta.smallest, meta.largest) > 0) {
+        return Status::Corruption("Invalid SSTable key range in MANIFEST");
+      }
+      recovered->MutableFiles(level).push_back(meta);
+      if (meta.file_number >= max_file_num) max_file_num = meta.file_number + 1;
     }
   }
   if (!reader.status().ok()) return reader.status();
+  if (!has_snapshot || last_sequence_ > kMaxSequenceNumber) {
+    return Status::Corruption("Missing or invalid MANIFEST snapshot");
+  }
   if (next_file_number_ < max_file_num) next_file_number_ = max_file_num;
 
   // Open all live SSTables referenced in the recovered Version.
@@ -509,10 +535,18 @@ Status VersionSet::Recover() {
                       TableFileName(db_path_, f.file_number), block_cache_,
                       &f.table);
       if (!s.ok()) return s;
+      if (f.table->FileSize() != f.file_size) {
+        return Status::Corruption("SSTable size differs from MANIFEST");
+      }
     }
   }
 
   current_ = std::move(recovered);
+  return Status::OK();
+}
+
+Status VersionSet::StartManifest() {
+  Status s;
 
   // Start a fresh compacted MANIFEST file so manifest never grows unboundedly.
   manifest_file_number_ = NewFileNumber();
@@ -600,6 +634,7 @@ Status VersionSet::LogAndApply(VersionEdit* edit) {
 uint64_t VersionSet::MaxBytesForLevel(int level) const noexcept {
   uint64_t result = options_.l1_max_bytes;
   while (level > 1) {
+    if (result > UINT64_MAX / 10) return UINT64_MAX;
     result *= 10;
     --level;
   }

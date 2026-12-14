@@ -155,7 +155,7 @@ TEST(CrashRecoveryFromWalAndManifest) {
   for (const auto& entry : std::filesystem::directory_iterator(dir)) {
     if (entry.path().extension() == ".wal") {
       std::ofstream ofs(entry.path(), std::ios::binary | std::ios::app);
-      ofs.write("\x11\x22\x33\x44\x99\x00\x01corrupt_tail", 19);
+      ofs.write("\x11\x22\x33\x44\x99\x00\x01" "corrupt_tail", 19);
     }
   }
 

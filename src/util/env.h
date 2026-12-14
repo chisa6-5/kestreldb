@@ -18,9 +18,56 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#ifndef __EMSCRIPTEN__
+#include <fcntl.h>
+#include <sys/file.h>
+#endif
 #endif
 
 namespace kestreldb::env {
+
+// The file stays in place so a waiter cannot accidentally lock a new inode.
+// Closing the handle also releases the lock after an abrupt process exit.
+class DirectoryLock {
+ public:
+  DirectoryLock() = default;
+  DirectoryLock(const DirectoryLock&) = delete;
+  DirectoryLock& operator=(const DirectoryLock&) = delete;
+
+  Status Acquire(const std::filesystem::path& dir) {
+#ifdef __EMSCRIPTEN__
+    // The lab has one handle and an isolated, per-module MEMFS.
+    (void)dir;
+    return Status::OK();
+#else
+    const auto path = dir / "LOCK";
+#ifdef _WIN32
+    file_ = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                        OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file_ != INVALID_HANDLE_VALUE) return Status::OK();
+#else
+    fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (fd_ >= 0 && ::flock(fd_, LOCK_EX | LOCK_NB) == 0) return Status::OK();
+#endif
+    return Status::IOError("Cannot lock database directory: " + dir.string());
+#endif
+  }
+
+  ~DirectoryLock() {
+#ifdef _WIN32
+    if (file_ != INVALID_HANDLE_VALUE) CloseHandle(file_);
+#elif !defined(__EMSCRIPTEN__)
+    if (fd_ >= 0) ::close(fd_);
+#endif
+  }
+
+ private:
+#ifdef _WIN32
+  HANDLE file_ = INVALID_HANDLE_VALUE;
+#elif !defined(__EMSCRIPTEN__)
+  int fd_ = -1;
+#endif
+};
 
 inline Status SyncFile(FILE* f) {
   if (!f) return Status::InvalidArgument("Null FILE*");

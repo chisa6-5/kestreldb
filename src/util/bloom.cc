@@ -21,7 +21,7 @@ uint32_t BloomFilter::Hash(const char* data, size_t n, uint32_t seed) noexcept {
   const char* limit = data + n;
   uint32_t h = seed ^ (static_cast<uint32_t>(n) * m);
 
-  while (data + 4 <= limit) {
+  while (limit - data >= 4) {
     uint32_t w = coding::DecodeFixed32(data);
     data += 4;
     h += w;

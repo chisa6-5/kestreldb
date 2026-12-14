@@ -144,68 +144,29 @@ Status Reader::Open(const std::string& path) {
 
 bool Reader::ReadRecord(std::string* record) {
   record->clear();
-  if (!file_) return false;
+  if (!file_ || !status_.ok()) return false;
 
-  bool in_fragmented_record = false;
+  bool assembling = false;
   Slice fragment;
-
   while (true) {
-    const unsigned int record_type = ReadPhysicalRecord(&fragment);
-    switch (record_type) {
-      case kFullType:
-        if (in_fragmented_record) {
-          // Previous fragmented record was incomplete; discard and take this full one.
-          ++corrupted_records_;
-        }
-        record->assign(fragment.data(), fragment.size());
-        return true;
-
-      case kFirstType:
-        if (in_fragmented_record) {
-          ++corrupted_records_;
-        }
-        record->assign(fragment.data(), fragment.size());
-        in_fragmented_record = true;
-        break;
-
-      case kMiddleType:
-        if (!in_fragmented_record) {
-          ++corrupted_records_;
-        } else {
-          record->append(fragment.data(), fragment.size());
-        }
-        break;
-
-      case kLastType:
-        if (!in_fragmented_record) {
-          ++corrupted_records_;
-        } else {
-          record->append(fragment.data(), fragment.size());
-          return true;
-        }
-        break;
-
-      case kEof:
-        if (in_fragmented_record) {
-          // Torn multi-fragment tail record at EOF — safely drop.
-          record->clear();
-        }
-        return false;
-
-      case kBadRecord:
-        if (in_fragmented_record) {
-          in_fragmented_record = false;
-          record->clear();
-        }
-        ++corrupted_records_;
-        break;
-
-      default:
-        in_fragmented_record = false;
-        record->clear();
-        ++corrupted_records_;
-        break;
+    const auto type = ReadPhysicalRecord(&fragment);
+    if (type == kEof) {
+      // EOF may cut off a final header, payload or chain of fragments.
+      record->clear();
+      return false;
     }
+    if ((!assembling && type != kFirstType && type != kFullType) ||
+        (assembling && type != kMiddleType && type != kLastType)) {
+      // A complete but invalid record is not a torn tail. Never skip ahead
+      // and publish a version with a hole in its WAL or MANIFEST history.
+      ++corrupted_records_;
+      status_ = Status::Corruption("Invalid log fragment or CRC32C mismatch");
+      record->clear();
+      return false;
+    }
+    record->append(fragment.data(), fragment.size());
+    if (type == kFullType || type == kLastType) return true;
+    assembling = true;
   }
 }
 

@@ -19,7 +19,7 @@ inline const char* DecodeEntry(const char* p, const char* limit,
   if (!p) return nullptr;
   p = coding::GetVarint32Ptr(p, limit, value_length);
   if (!p) return nullptr;
-  if (static_cast<uint32_t>(limit - p) < (*non_shared + *value_length)) {
+  if (static_cast<uint64_t>(limit - p) < static_cast<uint64_t>(*non_shared) + *value_length) {
     return nullptr;
   }
   return p;
@@ -82,6 +82,10 @@ class BlockIterator : public Iterator {
     while (left < right) {
       const uint32_t mid = (left + right + 1) / 2;
       const uint32_t region_offset = GetRestartPoint(mid);
+      if (region_offset >= restarts_) {
+        CorruptionError();
+        return;
+      }
       uint32_t shared = 0, non_shared = 0, value_len = 0;
       const char* key_ptr = DecodeEntry(data_ + region_offset, data_ + restarts_,
                                         &shared, &non_shared, &value_len);
@@ -135,6 +139,11 @@ class BlockIterator : public Iterator {
     key_.clear();
     restart_index_ = index;
     const uint32_t offset = GetRestartPoint(index);
+    if (offset >= restarts_ && (offset != 0 || restarts_ != 0)) {
+      CorruptionError();
+      value_ = Slice(data_ + restarts_, 0);
+      return;
+    }
     value_ = Slice(data_ + offset, 0);
   }
 
@@ -208,7 +217,8 @@ class EmptyIterator : public Iterator {
 
 Block::Block(std::shared_ptr<const std::string> contents)
     : contents_(std::move(contents)) {
-  if (!contents_ || contents_->size() < sizeof(uint32_t)) {
+  if (!contents_ || contents_->size() < sizeof(uint32_t) ||
+      contents_->size() > UINT32_MAX) {
     valid_ = false;
     return;
   }

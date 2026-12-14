@@ -20,6 +20,7 @@
 #include "table/merger.h"
 #include "table/table_builder.h"
 #include "util/coding.h"
+#include "util/env.h"
 #include "util/lru_cache.h"
 
 namespace kestreldb {
@@ -52,6 +53,10 @@ Status ReplayWriteBatchRecord(const Slice& record, MemTable* mem,
   uint32_t count = coding::DecodeFixed32(in.data());
   in.remove_prefix(4);
 
+  if (count == 0 || seq == 0 || seq > kMaxSequenceNumber ||
+      count - 1 > kMaxSequenceNumber - seq) {
+    return Status::Corruption("Invalid WAL WriteBatch sequence range");
+  }
   for (uint32_t i = 0; i < count; ++i) {
     if (in.empty()) {
       return Status::Corruption("Truncated WAL WriteBatch body");
@@ -79,6 +84,7 @@ Status ReplayWriteBatchRecord(const Slice& record, MemTable* mem,
     if (seq > *max_seq_seen) *max_seq_seen = seq;
     ++seq;
   }
+  if (!in.empty()) return Status::Corruption("Trailing WAL WriteBatch data");
   return Status::OK();
 }
 
@@ -386,6 +392,7 @@ class DBImpl : public DB {
   SequenceNumber SmallestSnapshotLocked() const noexcept;
   Status RecoverWalsLocked();
 
+  env::DirectoryLock directory_lock_;
   Options options_;
   std::string db_path_;
   std::shared_ptr<ShardedLRUCache> block_cache_;
@@ -424,13 +431,8 @@ class DBImpl : public DB {
 Status DBImpl::Init() {
   std::error_code ec;
   const bool dir_exists = std::filesystem::exists(db_path_, ec);
-  const bool current_exists =
-      dir_exists && std::filesystem::exists(CurrentFileName(db_path_), ec);
-
-  if (current_exists && options_.error_if_exists) {
-    return Status::InvalidArgument("Database already exists: " + db_path_);
-  }
-  if (!current_exists && !options_.create_if_missing) {
+  if (ec) return Status::IOError(ec.message());
+  if (!dir_exists && !options_.create_if_missing) {
     return Status::InvalidArgument("Database does not exist: " + db_path_);
   }
 
@@ -441,8 +443,18 @@ Status DBImpl::Init() {
     }
   }
 
+  Status s = directory_lock_.Acquire(db_path_);
+  if (!s.ok()) return s;
+  const bool current_exists = std::filesystem::exists(CurrentFileName(db_path_), ec);
+  if (ec) return Status::IOError(ec.message());
+  if (current_exists && options_.error_if_exists) {
+    return Status::InvalidArgument("Database already exists: " + db_path_);
+  }
+  if (!current_exists && !options_.create_if_missing) {
+    return Status::InvalidArgument("Database does not exist: " + db_path_);
+  }
+
   std::unique_lock<std::mutex> lock(mu_);
-  Status s;
   if (current_exists) {
     s = versions_->Recover();
     if (!s.ok()) return s;
@@ -478,10 +490,16 @@ Status DBImpl::Init() {
 Status DBImpl::RecoverWalsLocked() {
   std::vector<uint64_t> wal_numbers;
   std::error_code ec;
-  for (const auto& entry : std::filesystem::directory_iterator(db_path_, ec)) {
-    if (!entry.is_regular_file()) continue;
+  std::filesystem::directory_iterator files(db_path_, ec);
+  for (; !ec && files != std::filesystem::directory_iterator(); files.increment(ec)) {
+    const auto& entry = *files;
+    if (!entry.is_regular_file(ec)) {
+      if (ec) break;
+      continue;
+    }
     const std::string fname = entry.path().filename().string();
-    if (fname.size() > 4 && fname.substr(fname.size() - 4) == ".wal") {
+    if (fname.size() > 4 && fname.ends_with(".wal") &&
+        fname.find_first_not_of("0123456789") == fname.size() - 4) {
       try {
         uint64_t num = std::stoull(fname.substr(0, fname.size() - 4));
         if (num >= versions_->LogNumber()) {
@@ -493,7 +511,12 @@ Status DBImpl::RecoverWalsLocked() {
       }
     }
   }
+  if (ec) return Status::IOError("Failed to enumerate logs: " + ec.message());
   std::sort(wal_numbers.begin(), wal_numbers.end());
+  if (versions_->LogNumber() != 0 &&
+      (wal_numbers.empty() || wal_numbers.front() != versions_->LogNumber())) {
+    return Status::Corruption("Missing active WAL");
+  }
 
   bool recovered_any = false;
   for (uint64_t log_num : wal_numbers) {
@@ -513,6 +536,8 @@ Status DBImpl::RecoverWalsLocked() {
     pending_delete_wals_.insert(log_num);
   }
 
+  Status manifest = versions_->StartManifest();
+  if (!manifest.ok()) return manifest;
   if (recovered_any && mem_->EntryCount() > 0) {
     const uint64_t fnum = versions_->NewFileNumber();
     FileMetadata meta;
@@ -541,6 +566,9 @@ Status DBImpl::Write(const WriteOptions& options, const WriteBatch& batch) {
   Status s = MakeRoomForWriteLocked(lock, false);
   if (!s.ok()) return s;
 
+  if (batch.Count() > UINT32_MAX || batch.Count() > kMaxSequenceNumber - last_seq_) {
+    return Status::InvalidArgument("WriteBatch exceeds sequence space");
+  }
   const SequenceNumber start_seq = last_seq_ + 1;
   const SequenceNumber end_seq = last_seq_ + batch.Count();
 
@@ -548,10 +576,13 @@ Status DBImpl::Write(const WriteOptions& options, const WriteBatch& batch) {
     std::string record;
     EncodeWriteBatchRecord(start_seq, batch, &record);
     s = wal_writer_->AddRecord(Slice(record));
-    if (!s.ok()) return s;
-    if (options.sync) {
-      s = wal_writer_->Sync();
-      if (!s.ok()) return s;
+    if (s.ok() && options.sync) s = wal_writer_->Sync();
+    if (!s.ok()) {
+      // A failed append may already have written a partial record. Stop
+      // accepting writes instead of acknowledging data past a broken tail.
+      bg_error_ = s;
+      bg_cv_.notify_all();
+      return s;
     }
   }
 
@@ -574,7 +605,8 @@ Status DBImpl::MakeRoomForWriteLocked(std::unique_lock<std::mutex>& lock, bool f
   while (true) {
     if (!bg_error_.ok()) return bg_error_;
 
-    if (!force && mem_->ApproximateMemoryUsage() < options_.write_buffer_size) {
+    if (!force && (mem_->EntryCount() == 0 ||
+                   mem_->ApproximateMemoryUsage() < options_.write_buffer_size)) {
       return Status::OK();
     }
 
@@ -635,11 +667,12 @@ Status DBImpl::FlushImmLocked(std::unique_lock<std::mutex>& lock) {
   const SequenceNumber flushed_seq = imm_last_seq_;
   const uint64_t fnum = versions_->NewFileNumber();
 
-  // Build SSTable without holding mu_ so concurrent reads/writes proceed unimpeded.
-  lock.unlock();
+  // The worker is the sole flusher in background mode. In foreground mode
+  // serialize the build so a second writer cannot install the same imm_.
+  if (options_.enable_background_compaction) lock.unlock();
   FileMetadata meta;
   Status s = BuildL0TableFromMemTable(options_, db_path_, mem_to_flush, fnum, &meta);
-  lock.lock();
+  if (options_.enable_background_compaction) lock.lock();
 
   if (!s.ok()) {
     bg_error_ = s;
@@ -692,10 +725,10 @@ Status DBImpl::RunSingleCompactionLocked(std::unique_lock<std::mutex>& lock,
 
   VersionEdit edit;
   for (const auto& f : task->inputs[0]) {
-    edit.DeleteFile(task->level, f.file_number);
+    edit.RemoveFile(task->level, f.file_number);
   }
   for (const auto& f : task->inputs[1]) {
-    edit.DeleteFile(task->level + 1, f.file_number);
+    edit.RemoveFile(task->level + 1, f.file_number);
   }
   for (const auto& out_meta : result.outputs) {
     edit.AddFile(task->level + 1, out_meta);
@@ -955,7 +988,14 @@ DBStats DBImpl::GetStats() const {
 
 Status DB::Open(const Options& options, const std::string& path,
                 std::unique_ptr<DB>* db_out) {
+  if (!db_out) return Status::InvalidArgument("Missing database handle output");
   db_out->reset();
+  if (path.empty() || options.max_levels < 2 || options.l0_compaction_trigger < 1 ||
+      options.write_buffer_size == 0 || options.block_size == 0 ||
+      options.block_restart_interval < 1 || options.max_file_size == 0 ||
+      options.l1_max_bytes == 0 || options.bloom_bits_per_key < 0) {
+    return Status::InvalidArgument("Invalid database path or storage options");
+  }
   auto impl = std::make_unique<DBImpl>(options, path);
   Status s = impl->Init();
   if (!s.ok()) return s;

@@ -38,7 +38,8 @@ TEST_BINS := \
   $(BUILD)/test_util$(EXE) \
   $(BUILD)/test_table$(EXE) \
   $(BUILD)/test_wal_memtable$(EXE) \
-  $(BUILD)/test_db$(EXE)
+  $(BUILD)/test_db$(EXE) \
+  $(BUILD)/test_recovery$(EXE)
 
 .PHONY: all test bench clean
 
@@ -65,6 +66,9 @@ test: $(TEST_BINS)
 	$(BUILD)/test_table$(EXE)
 	$(BUILD)/test_wal_memtable$(EXE)
 	$(BUILD)/test_db$(EXE)
+	$(BUILD)/test_recovery$(EXE)
+	$(BUILD)/test_recovery$(EXE) --write-and-exit
+	$(BUILD)/test_recovery$(EXE) --check-after-exit
 
 bench: $(BENCH_BIN)
 	$(BENCH_BIN) 100000

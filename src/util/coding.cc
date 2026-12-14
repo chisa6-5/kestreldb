@@ -91,6 +91,7 @@ const char* GetVarint32Ptr(const char* p, const char* limit, uint32_t* value) no
   uint32_t result = 0;
   for (uint32_t shift = 0; shift <= 28 && p < limit; shift += 7) {
     uint32_t byte = static_cast<uint8_t>(*p);
+    if (shift == 28 && byte > 15) return nullptr;
     ++p;
     if (byte & 128U) {
       result |= ((byte & 127U) << shift);
@@ -107,6 +108,7 @@ const char* GetVarint64Ptr(const char* p, const char* limit, uint64_t* value) no
   uint64_t result = 0;
   for (uint32_t shift = 0; shift <= 63 && p < limit; shift += 7) {
     uint64_t byte = static_cast<uint8_t>(*p);
+    if (shift == 63 && byte > 1) return nullptr;
     ++p;
     if (byte & 128U) {
       result |= ((byte & 127U) << shift);

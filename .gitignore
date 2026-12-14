@@ -18,6 +18,7 @@ kestreldb_data/
 *.wal
 MANIFEST-*
 CURRENT
+LOCK
 
 # IDE & OS
 .vscode/

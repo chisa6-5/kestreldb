@@ -81,7 +81,8 @@ class TwoLevelIterator : public Iterator {
 
   void SkipEmptyDataBlocksForward() {
     while (!data_iter_ || !data_iter_->Valid()) {
-      if (!index_iter_->Valid()) {
+      if (data_iter_) SaveError(data_iter_->status());
+      if (!status_.ok() || !index_iter_->Valid()) {
         data_iter_.reset();
         return;
       }
@@ -93,7 +94,8 @@ class TwoLevelIterator : public Iterator {
 
   void SkipEmptyDataBlocksBackward() {
     while (!data_iter_ || !data_iter_->Valid()) {
-      if (!index_iter_->Valid()) {
+      if (data_iter_) SaveError(data_iter_->status());
+      if (!status_.ok() || !index_iter_->Valid()) {
         data_iter_.reset();
         return;
       }
@@ -220,11 +222,14 @@ Status Table::Open(const Options& options, uint64_t file_number,
 
 Status Table::ReadRawBlockFromDisk(const BlockHandle& handle, bool verify_checksum,
                                    std::shared_ptr<const std::string>* out) const {
-  const size_t n = static_cast<size_t>(handle.size());
-  if (handle.offset() + n + kBlockTrailerSize > file_size_) {
+  const uint64_t limit = file_size_ - Footer::kEncodedLength;
+  if (handle.offset() > limit || limit - handle.offset() < kBlockTrailerSize ||
+      handle.size() > limit - handle.offset() - kBlockTrailerSize ||
+      handle.size() > SIZE_MAX - kBlockTrailerSize) {
     return Status::Corruption("SSTable block handle out of file bounds");
   }
 
+  const size_t n = static_cast<size_t>(handle.size());
   std::string raw(n + kBlockTrailerSize, '\0');
   {
     std::lock_guard<std::mutex> lock(file_mu_);
@@ -271,7 +276,7 @@ Status Table::ReadBlock(const ReadOptions& options, const BlockHandle& handle,
   }
 
   Status s = ReadRawBlockFromDisk(handle, options.verify_checksums, out);
-  if (s.ok() && block_cache_ && options.fill_cache) {
+  if (s.ok() && block_cache_ && options.fill_cache && options.verify_checksums) {
     block_cache_->Put(file_number_, handle.offset(), *out);
   }
   return s;

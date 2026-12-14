@@ -58,7 +58,7 @@ class Reader {
 
   // Read next complete logical record into *record.
   // Returns true if a record was read, false on clean EOF or truncated tail.
-  // Check status() afterwards for unexpected I/O errors.
+  // Check status() afterwards for I/O errors and corrupt complete records.
   bool ReadRecord(std::string* record);
 
   Status status() const { return status_; }
@@ -66,8 +66,8 @@ class Reader {
 
  private:
   enum PhysicalResult {
-    kEof = 100,
-    kBadRecord = 101,
+    kEof = 256,
+    kBadRecord = 257,
   };
 
   unsigned int ReadPhysicalRecord(Slice* result);

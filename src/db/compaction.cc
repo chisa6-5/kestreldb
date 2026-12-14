@@ -68,8 +68,8 @@ Status ExecuteCompaction(const Options& options, const std::string& db_path,
     Slice ikey = input->key();
     ParsedInternalKey parsed;
     if (!ParseInternalKey(ikey, &parsed)) {
-      // Preserve unrecognizable keys conservatively.
-      continue;
+      status = Status::Corruption("Invalid internal key during compaction");
+      break;
     }
 
     if (!has_current_user_key || parsed.user_key != Slice(current_user_key)) {
