@@ -1,5 +1,6 @@
 # Build artifacts
 build/
+build-web/
 out/
 cmake-build-*/
 *.o

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Run KestrelDB in your browser. Trace reads across SSTables, compact levels, pin a snapshot and cut a real write-ahead log.">
+<title>KestrelDB · Engine Lab</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23ff9859' d='M1 6L36 19L45 14L48 22L39 22L10 44L20 28Z'/%3E%3C/svg%3E">
+<style>/* LAB_CSS */</style>
+</head>
+<body>
+<header>
+  <div class="shell nav">
+    <div class="brand"><!-- MARK -->KestrelDB <span>Engine Lab</span></div>
+    <nav id="tabs"></nav>
+    <div class="utilities">
+      <span class="runtime"><i></i> WebAssembly</span>
+      <button id="language" type="button">中文</button>
+      <a class="source" href="https://github.com/chisa6-5/kestreldb" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
+    </div>
+  </div>
+</header>
+<main class="shell">
+  <div id="boot" role="status">Loading KestrelDB…</div>
+  <section id="explorer" hidden></section>
+  <section id="recovery" hidden></section>
+  <div id="message" role="status" aria-live="polite"></div>
+</main>
+<footer class="shell"><span id="note"></span><a id="docs" href="https://github.com/chisa6-5/kestreldb/blob/main/docs/architecture.md" rel="noopener noreferrer" target="_blank"></a></footer>
+<script>/* KESTREL_WASM */</script>
+<script>/* LAB_JS */</script>
+</body>
+</html>

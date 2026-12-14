@@ -36,6 +36,8 @@ set(KESTRELDB_SOURCES
 )
 
 add_library(kestreldb STATIC ${KESTRELDB_SOURCES})
+add_library(KestrelDB::kestreldb ALIAS kestreldb)
+target_compile_features(kestreldb PUBLIC cxx_std_20)
 target_include_directories(kestreldb
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -46,7 +48,7 @@ target_include_directories(kestreldb
 target_link_libraries(kestreldb PUBLIC Threads::Threads)
 
 if(MSVC)
-  target_compile_options(kestreldb PRIVATE /W4 /permissive-)
+  target_compile_options(kestreldb PRIVATE /W4 /permissive- /utf-8)
   target_compile_definitions(kestreldb PUBLIC _CRT_SECURE_NO_WARNINGS)
 else()
   target_compile_options(kestreldb PRIVATE -Wall -Wextra -Wpedantic)
@@ -75,4 +77,13 @@ if(KESTRELDB_BUILD_TESTS)
   add_test(NAME process_reopen COMMAND test_recovery --check-after-exit)
   set_tests_properties(process_write PROPERTIES FIXTURES_SETUP crashed_db TIMEOUT 30)
   set_tests_properties(process_reopen PROPERTIES FIXTURES_REQUIRED crashed_db TIMEOUT 30)
+endif()
+
+if(EMSCRIPTEN)
+  add_executable(kestrel-lab lab/bridge.cc)
+  target_link_libraries(kestrel-lab PRIVATE kestreldb)
+  target_link_options(kestrel-lab PRIVATE
+    --bind -sMODULARIZE=1 -sEXPORT_NAME=createKestrel -sSINGLE_FILE=1
+    -sSINGLE_FILE_BINARY_ENCODE=0 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=1048576
+    -sENVIRONMENT=web,node)
 endif()
