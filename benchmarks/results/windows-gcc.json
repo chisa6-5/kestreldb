@@ -1,0 +1,1161 @@
+{
+  "system": "Windows",
+  "arch": "AMD64",
+  "samples": [
+    {
+      "run": 1,
+      "config": "default",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 810,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.358695,
+          "ops_per_sec": 278788.3857,
+          "mib_per_sec": 30.84130548,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.404066,
+          "ops_per_sec": 247484.3219,
+          "mib_per_sec": 27.37825521,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 9
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.140191,
+          "ops_per_sec": 713312.5522,
+          "mib_per_sec": 78.91107183,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.028183,
+          "ops_per_sec": 3548238.3,
+          "mib_per_sec": 57.52568349,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.009978,
+          "ops_per_sec": 100220.4851,
+          "mib_per_sec": 1108.70135,
+          "p50_us": 9,
+          "p95_us": 11,
+          "p99_us": 19
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.15426,
+          "ops_per_sec": 648256.1908,
+          "mib_per_sec": 71.71413244,
+          "p50_us": 2,
+          "p95_us": 26,
+          "p99_us": 64
+        }
+      ]
+    },
+    {
+      "run": 1,
+      "config": "no_bloom",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 0,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 0,
+      "missing_cache_probes": 99997,
+      "compactions": 17,
+      "compaction_io_bytes": 79041628,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.364464,
+          "ops_per_sec": 274375.5213,
+          "mib_per_sec": 30.35312698,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 9
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.419522,
+          "ops_per_sec": 238366.5219,
+          "mib_per_sec": 26.36958746,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 12
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.138694,
+          "ops_per_sec": 721011.7237,
+          "mib_per_sec": 79.76280207,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.074186,
+          "ops_per_sec": 1347963.228,
+          "mib_per_sec": 21.85380446,
+          "p50_us": 1,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.009712,
+          "ops_per_sec": 102965.4036,
+          "mib_per_sec": 1139.067347,
+          "p50_us": 9,
+          "p95_us": 11,
+          "p99_us": 15
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.159507,
+          "ops_per_sec": 626931.7334,
+          "mib_per_sec": 69.35508831,
+          "p50_us": 2,
+          "p95_us": 24,
+          "p99_us": 67
+        }
+      ]
+    },
+    {
+      "run": 1,
+      "config": "no_cache",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 0,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 0,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.351288,
+          "ops_per_sec": 284666.7122,
+          "mib_per_sec": 31.49160253,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 7
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.406222,
+          "ops_per_sec": 246170.813,
+          "mib_per_sec": 27.23294669,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 10
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 1.20111,
+          "ops_per_sec": 83256.32124,
+          "mib_per_sec": 9.210332168,
+          "p50_us": 11,
+          "p95_us": 13,
+          "p99_us": 28
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.03532,
+          "ops_per_sec": 2831257.078,
+          "mib_per_sec": 45.9016517,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.043177,
+          "ops_per_sec": 23160.47896,
+          "mib_per_sec": 256.2156257,
+          "p50_us": 43,
+          "p95_us": 48,
+          "p99_us": 59
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.355101,
+          "ops_per_sec": 281610.0208,
+          "mib_per_sec": 31.15345231,
+          "p50_us": 13,
+          "p95_us": 26,
+          "p99_us": 64
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "config": "no_bloom",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 0,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 0,
+      "missing_cache_probes": 99997,
+      "compactions": 17,
+      "compaction_io_bytes": 79041628,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.378047,
+          "ops_per_sec": 264517.3748,
+          "mib_per_sec": 29.26255749,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 11
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.410841,
+          "ops_per_sec": 243403.1657,
+          "mib_per_sec": 26.92677233,
+          "p50_us": 3,
+          "p95_us": 5,
+          "p99_us": 12
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.140312,
+          "ops_per_sec": 712697.4172,
+          "mib_per_sec": 78.84302177,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 13
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.076177,
+          "ops_per_sec": 1312732.19,
+          "mib_per_sec": 21.28262255,
+          "p50_us": 1,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.009742,
+          "ops_per_sec": 102648.3268,
+          "mib_per_sec": 1135.559646,
+          "p50_us": 9,
+          "p95_us": 11,
+          "p99_us": 14
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.160672,
+          "ops_per_sec": 622385.9789,
+          "mib_per_sec": 68.85220866,
+          "p50_us": 2,
+          "p95_us": 25,
+          "p99_us": 75
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "config": "no_cache",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 0,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 0,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.350128,
+          "ops_per_sec": 285609.8341,
+          "mib_per_sec": 31.59593654,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 6
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.39983,
+          "ops_per_sec": 250106.2952,
+          "mib_per_sec": 27.66831421,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 1.207263,
+          "ops_per_sec": 82831.9927,
+          "mib_per_sec": 9.163390305,
+          "p50_us": 11,
+          "p95_us": 13,
+          "p99_us": 30
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.037058,
+          "ops_per_sec": 2698472.664,
+          "mib_per_sec": 43.74888925,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.045941,
+          "ops_per_sec": 21767.04904,
+          "mib_per_sec": 240.8006371,
+          "p50_us": 44,
+          "p95_us": 66,
+          "p99_us": 117
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.342617,
+          "ops_per_sec": 291871.098,
+          "mib_per_sec": 32.28859651,
+          "p50_us": 13,
+          "p95_us": 24,
+          "p99_us": 61
+        }
+      ]
+    },
+    {
+      "run": 2,
+      "config": "default",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 810,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.37293,
+          "ops_per_sec": 268146.8372,
+          "mib_per_sec": 29.66407119,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 11
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.407204,
+          "ops_per_sec": 245577.1554,
+          "mib_per_sec": 27.1672726,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 12
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.142407,
+          "ops_per_sec": 702212.6721,
+          "mib_per_sec": 77.68313405,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.028228,
+          "ops_per_sec": 3542581.834,
+          "mib_per_sec": 57.43397824,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.01019,
+          "ops_per_sec": 98135.42689,
+          "mib_per_sec": 1085.635139,
+          "p50_us": 9,
+          "p95_us": 13,
+          "p99_us": 19
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.161402,
+          "ops_per_sec": 619571.009,
+          "mib_per_sec": 68.54079919,
+          "p50_us": 2,
+          "p95_us": 26,
+          "p99_us": 71
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "config": "no_cache",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 0,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 0,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.365622,
+          "ops_per_sec": 273506.5177,
+          "mib_per_sec": 30.25699239,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.399224,
+          "ops_per_sec": 250485.9427,
+          "mib_per_sec": 27.71031318,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 10
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 1.20909,
+          "ops_per_sec": 82706.8291,
+          "mib_per_sec": 9.14954393,
+          "p50_us": 11,
+          "p95_us": 14,
+          "p99_us": 30
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.036323,
+          "ops_per_sec": 2753076.563,
+          "mib_per_sec": 44.63415296,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.046284,
+          "ops_per_sec": 21605.73848,
+          "mib_per_sec": 239.0161194,
+          "p50_us": 45,
+          "p95_us": 65,
+          "p99_us": 111
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.349819,
+          "ops_per_sec": 285862.1173,
+          "mib_per_sec": 31.62384568,
+          "p50_us": 13,
+          "p95_us": 25,
+          "p99_us": 65
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "config": "default",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 810,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.350827,
+          "ops_per_sec": 285040.7751,
+          "mib_per_sec": 31.53298369,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.427605,
+          "ops_per_sec": 233860.6892,
+          "mib_per_sec": 25.87112422,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 13
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.143283,
+          "ops_per_sec": 697919.502,
+          "mib_per_sec": 77.20819686,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.028579,
+          "ops_per_sec": 3499072.746,
+          "mib_per_sec": 56.72858875,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.009858,
+          "ops_per_sec": 101440.4545,
+          "mib_per_sec": 1122.19741,
+          "p50_us": 9,
+          "p95_us": 11,
+          "p99_us": 22
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.158828,
+          "ops_per_sec": 629611.9072,
+          "mib_per_sec": 69.65158581,
+          "p50_us": 2,
+          "p95_us": 26,
+          "p99_us": 64
+        }
+      ]
+    },
+    {
+      "run": 3,
+      "config": "no_bloom",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 0,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 0,
+      "missing_cache_probes": 99997,
+      "compactions": 17,
+      "compaction_io_bytes": 79041628,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.368374,
+          "ops_per_sec": 271463.2412,
+          "mib_per_sec": 30.03095243,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 7
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.40964,
+          "ops_per_sec": 244116.7855,
+          "mib_per_sec": 27.00571739,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 10
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.138796,
+          "ops_per_sec": 720481.8583,
+          "mib_per_sec": 79.70418507,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.075056,
+          "ops_per_sec": 1332338.521,
+          "mib_per_sec": 21.60048947,
+          "p50_us": 1,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.010147,
+          "ops_per_sec": 98551.29595,
+          "mib_per_sec": 1090.235742,
+          "p50_us": 9,
+          "p95_us": 13,
+          "p99_us": 27
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.158968,
+          "ops_per_sec": 629057.4204,
+          "mib_per_sec": 69.59024502,
+          "p50_us": 2,
+          "p95_us": 26,
+          "p99_us": 70
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "config": "default",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 810,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.349326,
+          "ops_per_sec": 286265.5514,
+          "mib_per_sec": 31.66847607,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 11
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.396373,
+          "ops_per_sec": 252287.618,
+          "mib_per_sec": 27.90962571,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 13
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.139989,
+          "ops_per_sec": 714341.8411,
+          "mib_per_sec": 79.02493818,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.028889,
+          "ops_per_sec": 3461525.148,
+          "mib_per_sec": 56.1198497,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.010634,
+          "ops_per_sec": 94037.99135,
+          "mib_per_sec": 1040.306759,
+          "p50_us": 10,
+          "p95_us": 13,
+          "p99_us": 23
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.155822,
+          "ops_per_sec": 641757.9032,
+          "mib_per_sec": 70.99525144,
+          "p50_us": 2,
+          "p95_us": 25,
+          "p99_us": 68
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "config": "no_bloom",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 0,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 0,
+      "missing_cache_probes": 99997,
+      "compactions": 17,
+      "compaction_io_bytes": 79041628,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.351381,
+          "ops_per_sec": 284591.3695,
+          "mib_per_sec": 31.48326765,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 9
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.40224,
+          "ops_per_sec": 248607.7963,
+          "mib_per_sec": 27.50254095,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 12
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.136554,
+          "ops_per_sec": 732311.0271,
+          "mib_per_sec": 81.01280131,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.07761,
+          "ops_per_sec": 1288493.751,
+          "mib_per_sec": 20.88965775,
+          "p50_us": 1,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.010391,
+          "ops_per_sec": 96237.12828,
+          "mib_per_sec": 1064.634979,
+          "p50_us": 9,
+          "p95_us": 12,
+          "p99_us": 34
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.157927,
+          "ops_per_sec": 633203.9487,
+          "mib_per_sec": 70.04895977,
+          "p50_us": 2,
+          "p95_us": 25,
+          "p99_us": 73
+        }
+      ]
+    },
+    {
+      "run": 4,
+      "config": "no_cache",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 0,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 0,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.3576,
+          "ops_per_sec": 279642.0582,
+          "mib_per_sec": 30.93574404,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 7
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.395444,
+          "ops_per_sec": 252880.3067,
+          "mib_per_sec": 27.97519262,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 1.202397,
+          "ops_per_sec": 83167.20684,
+          "mib_per_sec": 9.200473779,
+          "p50_us": 11,
+          "p95_us": 14,
+          "p99_us": 29
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.038167,
+          "ops_per_sec": 2620064.454,
+          "mib_per_sec": 42.477699,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.045196,
+          "ops_per_sec": 22125.85185,
+          "mib_per_sec": 244.7699369,
+          "p50_us": 44,
+          "p95_us": 59,
+          "p99_us": 95
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.348941,
+          "ops_per_sec": 286581.3991,
+          "mib_per_sec": 31.70341711,
+          "p50_us": 13,
+          "p95_us": 24,
+          "p99_us": 64
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "config": "no_bloom",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 0,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 0,
+      "missing_cache_probes": 99997,
+      "compactions": 17,
+      "compaction_io_bytes": 79041628,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.350723,
+          "ops_per_sec": 285125.2983,
+          "mib_per_sec": 31.54233418,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.410616,
+          "ops_per_sec": 243536.5402,
+          "mib_per_sec": 26.94152705,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 12
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.137722,
+          "ops_per_sec": 726100.4052,
+          "mib_per_sec": 80.32574367,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.076113,
+          "ops_per_sec": 1313836.007,
+          "mib_per_sec": 21.30051815,
+          "p50_us": 1,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.010405,
+          "ops_per_sec": 96107.64056,
+          "mib_per_sec": 1063.202506,
+          "p50_us": 9,
+          "p95_us": 17,
+          "p99_us": 23
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.159809,
+          "ops_per_sec": 625746.9855,
+          "mib_per_sec": 69.22402412,
+          "p50_us": 2,
+          "p95_us": 24,
+          "p99_us": 72
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "config": "no_cache",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 0,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 0,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.366391,
+          "ops_per_sec": 272932.4683,
+          "mib_per_sec": 30.19348748,
+          "p50_us": 3,
+          "p95_us": 5,
+          "p99_us": 8
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.399337,
+          "ops_per_sec": 250415.063,
+          "mib_per_sec": 27.70247202,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 8
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 1.192919,
+          "ops_per_sec": 83827.98832,
+          "mib_per_sec": 9.273573537,
+          "p50_us": 11,
+          "p95_us": 13,
+          "p99_us": 27
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.039018,
+          "ops_per_sec": 2562919.678,
+          "mib_per_sec": 41.55124142,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.044172,
+          "ops_per_sec": 22638.7757,
+          "mib_per_sec": 250.4442196,
+          "p50_us": 44,
+          "p95_us": 53,
+          "p99_us": 90
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.342168,
+          "ops_per_sec": 292254.0974,
+          "mib_per_sec": 32.33096628,
+          "p50_us": 13,
+          "p95_us": 24,
+          "p99_us": 64
+        }
+      ]
+    },
+    {
+      "run": 5,
+      "config": "default",
+      "schema": 1,
+      "keys": 100000,
+      "key_bytes": 16,
+      "value_bytes": 100,
+      "sync": false,
+      "bloom_bits_per_key": 10,
+      "cache_bytes": 33554432,
+      "missing_bloom_rejects": 99187,
+      "missing_cache_probes": 810,
+      "compactions": 17,
+      "compaction_io_bytes": 80914408,
+      "workloads": [
+        {
+          "name": "fillseq",
+          "ops": 100000,
+          "seconds": 0.369388,
+          "ops_per_sec": 270718.0526,
+          "mib_per_sec": 29.94851503,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 11
+        },
+        {
+          "name": "fillrandom",
+          "ops": 100000,
+          "seconds": 0.407072,
+          "ops_per_sec": 245656.788,
+          "mib_per_sec": 27.17608205,
+          "p50_us": 3,
+          "p95_us": 4,
+          "p99_us": 12
+        },
+        {
+          "name": "readrandom",
+          "ops": 100000,
+          "seconds": 0.139878,
+          "ops_per_sec": 714908.7062,
+          "mib_per_sec": 79.08764831,
+          "p50_us": 1,
+          "p95_us": 2,
+          "p99_us": 12
+        },
+        {
+          "name": "readmissing",
+          "ops": 100000,
+          "seconds": 0.028096,
+          "ops_per_sec": 3559225.513,
+          "mib_per_sec": 57.70381328,
+          "p50_us": 0,
+          "p95_us": 1,
+          "p99_us": 1
+        },
+        {
+          "name": "rangescan (100 keys)",
+          "ops": 1000,
+          "seconds": 0.010348,
+          "ops_per_sec": 96637.03131,
+          "mib_per_sec": 1069.058955,
+          "p50_us": 9,
+          "p95_us": 12,
+          "p99_us": 31
+        },
+        {
+          "name": "mixed_mt (4T 80R/20W)",
+          "ops": 100000,
+          "seconds": 0.155527,
+          "ops_per_sec": 642975.1747,
+          "mib_per_sec": 71.12991359,
+          "p50_us": 2,
+          "p95_us": 25,
+          "p99_us": 67
+        }
+      ]
+    }
+  ]
+}
