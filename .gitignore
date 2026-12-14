@@ -1,0 +1,26 @@
+# Build artifacts
+build/
+out/
+cmake-build-*/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+
+# Database runtime directories
+kestreldb_data/
+.kestreldb_tmp/
+*.sst
+*.wal
+MANIFEST-*
+CURRENT
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

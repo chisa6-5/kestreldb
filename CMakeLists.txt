@@ -1,0 +1,73 @@
+cmake_minimum_required(VERSION 3.16)
+project(KestrelDB VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+option(KESTRELDB_BUILD_TESTS "Build unit and integration tests" ON)
+option(KESTRELDB_BUILD_BENCHMARKS "Build benchmark suite" ON)
+option(KESTRELDB_BUILD_CLI "Build interactive CLI REPL" ON)
+
+find_package(Threads REQUIRED)
+
+set(KESTRELDB_SOURCES
+  src/util/arena.cc
+  src/util/bloom.cc
+  src/util/coding.cc
+  src/util/compression.cc
+  src/util/crc32c.cc
+  src/util/lru_cache.cc
+  src/table/block.cc
+  src/table/block_builder.cc
+  src/table/format.cc
+  src/table/merger.cc
+  src/table/table.cc
+  src/table/table_builder.cc
+  src/db/compaction.cc
+  src/db/db_impl.cc
+  src/db/memtable.cc
+  src/db/version_set.cc
+  src/db/wal.cc
+)
+
+add_library(kestreldb STATIC ${KESTRELDB_SOURCES})
+target_include_directories(kestreldb
+  PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:include>
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_link_libraries(kestreldb PUBLIC Threads::Threads)
+
+if(MSVC)
+  target_compile_options(kestreldb PRIVATE /W4 /permissive-)
+  target_compile_definitions(kestreldb PUBLIC _CRT_SECURE_NO_WARNINGS)
+else()
+  target_compile_options(kestreldb PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(KESTRELDB_BUILD_CLI)
+  add_executable(kestreldb-cli cli/main.cc)
+  target_link_libraries(kestreldb-cli PRIVATE kestreldb)
+endif()
+
+if(KESTRELDB_BUILD_BENCHMARKS)
+  add_executable(kestreldb-bench benchmarks/bench_main.cc)
+  target_link_libraries(kestreldb-bench PRIVATE kestreldb)
+endif()
+
+if(KESTRELDB_BUILD_TESTS)
+  enable_testing()
+  foreach(test_name util table wal_memtable db)
+    add_executable(test_${test_name} tests/test_${test_name}.cc)
+    target_link_libraries(test_${test_name} PRIVATE kestreldb)
+    target_include_directories(test_${test_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    add_test(NAME test_${test_name} COMMAND test_${test_name})
+  endforeach()
+endif()
