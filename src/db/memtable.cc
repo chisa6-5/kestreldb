@@ -112,7 +112,8 @@ void MemTable::Add(SequenceNumber seq, ValueType type, const Slice& key,
   entry_count_.fetch_add(1, std::memory_order_relaxed);
 }
 
-bool MemTable::Get(const LookupKey& key, std::string* value, bool* deleted) const {
+bool MemTable::Get(const LookupKey& key, std::string* value, bool* deleted,
+                   SequenceNumber* sequence) const {
   *deleted = false;
   std::string encoded_key;
   coding::PutLengthPrefixedSlice(&encoded_key, key.internal_key());
@@ -132,6 +133,7 @@ bool MemTable::Get(const LookupKey& key, std::string* value, bool* deleted) cons
   }
 
   const uint64_t tag = coding::DecodeFixed64(key_ptr + key_length - 8);
+  if (sequence) *sequence = tag >> 8;
   const auto type = static_cast<ValueType>(tag & 0xFFU);
   if (type == kTypeDeletion) {
     *deleted = true;

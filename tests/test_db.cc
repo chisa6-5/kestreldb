@@ -280,6 +280,97 @@ TEST(LeveledCompactionAndBidirectionalRangeScan) {
   DB::DestroyDB(dir);
 }
 
+TEST(CompactLevelPreservesSnapshotsAndDoesNotFlush) {
+  auto dir = TempDBPath("manual");
+  Options options;
+  options.enable_background_compaction = false;
+  options.max_levels = 3;
+  std::unique_ptr<DB> db;
+  ASSERT_OK(DB::Open(options, dir, &db));
+  ASSERT_TRUE(db->CompactLevel(-1).IsInvalidArgument());
+  ASSERT_TRUE(db->CompactLevel(2).IsInvalidArgument());
+  ASSERT_OK(db->Put({}, "key", "old"));
+  auto snap = db->GetSnapshot();
+  ASSERT_OK(db->Flush());
+  ASSERT_OK(db->Put({}, "key", "new"));
+  ASSERT_OK(db->Flush());
+  ASSERT_OK(db->Put({}, "other", "buffered"));
+  ASSERT_OK(db->CompactLevel(0));
+  auto stats = db->GetStats();
+  ASSERT_EQ(stats.levels[0].num_files, 0U);
+  ASSERT_EQ(stats.levels[1].num_files, 1U);
+  ASSERT_EQ(stats.compaction_entries_dropped, 0U);
+  ASSERT_EQ(stats.memtable_entries, 1U);
+  ASSERT_TRUE(stats.wal_bytes > 0);
+  std::string value;
+  ASSERT_OK(db->Get({.snapshot = snap}, "key", &value));
+  ASSERT_EQ(value, "old");
+  db->ReleaseSnapshot(snap);
+  ASSERT_OK(db->CompactLevel(1));
+  ASSERT_EQ(db->GetStats().compaction_entries_dropped, 1U);
+  ASSERT_EQ(db->GetStats().levels[2].num_files, 1U);
+  ASSERT_OK(db->Get({}, "key", &value));
+  ASSERT_EQ(value, "new");
+  db.reset();
+  ASSERT_OK(DB::DestroyDB(dir));
+}
+
+TEST(ExplainObservesOnlyTheActualLookup) {
+  auto dir = TempDBPath("trace");
+  Options options;
+  options.enable_background_compaction = false;
+  std::unique_ptr<DB> db;
+  ASSERT_OK(DB::Open(options, dir, &db));
+  ReadTrace trace;
+  ReadOptions read{.trace = &trace};
+  std::string value;
+  ASSERT_OK(db->Put({}, "b", "baseline"));
+  ASSERT_OK(db->Get(read, "b", &value));
+  ASSERT_EQ(trace.probes.size(), 1U);
+  ASSERT_EQ(trace.probes[0].sequence, 1U);
+  ASSERT_OK(db->CompactAll());
+  auto snap = db->GetSnapshot();
+  ASSERT_OK(db->Put({}, "a", "first"));
+  ASSERT_OK(db->Put({}, "z", "last"));
+  ASSERT_OK(db->Flush());
+  auto files = db->GetLiveFiles();
+  ASSERT_EQ(files.size(), 2U);
+  ASSERT_EQ(files[0].smallest_key, "a");
+  ASSERT_EQ(files[0].largest_key, "z");
+  ASSERT_EQ(files[1].level, 1);
+  auto before = db->GetStats();
+  ASSERT_OK(db->Get(read, "b", &value));
+  ASSERT_EQ(value, "baseline");
+  ASSERT_EQ(trace.snapshot_sequence, 3U);
+  ASSERT_EQ(trace.probes.size(), 3U);
+  ASSERT_TRUE(trace.probes[0].result == ReadProbe::Result::kMiss);
+  ASSERT_TRUE(trace.probes[1].result == ReadProbe::Result::kBloomReject);
+  ASSERT_TRUE(trace.probes[1].block == ReadProbe::Block::kNone);
+  ASSERT_EQ(trace.probes[1].file_number, files[0].file_number);
+  ASSERT_TRUE(trace.probes[2].block == ReadProbe::Block::kFile);
+  ASSERT_EQ(trace.probes[2].sequence, 1U);
+  ASSERT_EQ(db->GetStats().total_reads, before.total_reads + 1);
+  ASSERT_OK(db->Get(read, "b", &value));
+  ASSERT_TRUE(trace.probes.back().block == ReadProbe::Block::kCache);
+
+  ASSERT_OK(db->Delete({}, "b"));
+  ASSERT_TRUE(db->Get(read, "b", &value).IsNotFound());
+  ASSERT_EQ(trace.probes.size(), 1U);
+  ASSERT_TRUE(trace.probes[0].result == ReadProbe::Result::kTombstone);
+  ASSERT_EQ(trace.probes[0].sequence, 4U);
+  ASSERT_OK(db->CompactAll());
+  ASSERT_TRUE(db->Get(read, "b", &value).IsNotFound());
+  ASSERT_TRUE(trace.probes.back().result == ReadProbe::Result::kTombstone);
+  read.snapshot = snap;
+  ASSERT_OK(db->Get(read, "b", &value));
+  ASSERT_EQ(trace.snapshot_sequence, 1U);
+  ASSERT_EQ(value, "baseline");
+  ASSERT_EQ(db->GetStats().active_snapshots, 1U);
+  db->ReleaseSnapshot(snap);
+  db.reset();
+  ASSERT_OK(DB::DestroyDB(dir));
+}
+
 TEST(MultiThreadedStressTest) {
   const std::string dir = TempDBPath("mt_stress");
   Options opts;

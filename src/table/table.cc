@@ -266,15 +266,19 @@ Status Table::ReadRawBlockFromDisk(const BlockHandle& handle, bool verify_checks
 }
 
 Status Table::ReadBlock(const ReadOptions& options, const BlockHandle& handle,
-                        std::shared_ptr<const std::string>* out) const {
+                        std::shared_ptr<const std::string>* out,
+                        ReadProbe* probe) const {
+  if (probe) probe->block_offset = handle.offset();
   if (block_cache_) {
     auto cached = block_cache_->Get(file_number_, handle.offset());
     if (cached) {
+      if (probe) probe->block = ReadProbe::Block::kCache;
       *out = std::move(cached);
       return Status::OK();
     }
   }
 
+  if (probe) probe->block = ReadProbe::Block::kFile;
   Status s = ReadRawBlockFromDisk(handle, options.verify_checksums, out);
   if (s.ok() && block_cache_ && options.fill_cache && options.verify_checksums) {
     block_cache_->Put(file_number_, handle.offset(), *out);
@@ -284,7 +288,7 @@ Status Table::ReadBlock(const ReadOptions& options, const BlockHandle& handle,
 
 Status Table::InternalGet(const ReadOptions& options, const Slice& internal_key,
                           std::string* value_out, bool* found, bool* deleted,
-                          std::atomic<uint64_t>* bloom_rejects) const {
+                          std::atomic<uint64_t>* bloom_rejects, ReadProbe* probe) const {
   *found = false;
   *deleted = false;
 
@@ -292,6 +296,7 @@ Status Table::InternalGet(const ReadOptions& options, const Slice& internal_key,
   if (!filter_data_.empty()) {
     Slice ukey = ExtractUserKey(internal_key);
     if (!BloomFilter::KeyMayMatch(ukey, Slice(filter_data_))) {
+      if (probe) probe->result = ReadProbe::Result::kBloomReject;
       if (bloom_rejects) {
         bloom_rejects->fetch_add(1, std::memory_order_relaxed);
       }
@@ -313,7 +318,7 @@ Status Table::InternalGet(const ReadOptions& options, const Slice& internal_key,
 
   // Step 3: Fetch Data block (via Sharded LRU Block Cache or disk) and Seek.
   std::shared_ptr<const std::string> block_buf;
-  s = ReadBlock(options, handle, &block_buf);
+  s = ReadBlock(options, handle, &block_buf, probe);
   if (!s.ok()) return s;
 
   Block data_block(std::move(block_buf));
@@ -330,6 +335,11 @@ Status Table::InternalGet(const ReadOptions& options, const Slice& internal_key,
 
   if (parsed.user_key == ExtractUserKey(internal_key)) {
     *found = true;
+    if (probe) {
+      probe->sequence = parsed.sequence;
+      probe->result = parsed.type == kTypeDeletion ? ReadProbe::Result::kTombstone
+                                                   : ReadProbe::Result::kValue;
+    }
     if (parsed.type == kTypeDeletion) {
       *deleted = true;
     } else {

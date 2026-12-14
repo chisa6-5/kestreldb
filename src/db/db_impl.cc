@@ -380,13 +380,16 @@ class DBImpl : public DB {
   void ReleaseSnapshot(const Snapshot* snapshot) override;
   Status Flush() override;
   Status CompactAll() override;
+  Status CompactLevel(int level) override;
   DBStats GetStats() const override;
+  std::vector<LiveFile> GetLiveFiles() const override;
 
  private:
   Status MakeRoomForWriteLocked(std::unique_lock<std::mutex>& lock, bool force);
   Status FlushImmLocked(std::unique_lock<std::mutex>& lock);
   Status RunSingleCompactionLocked(std::unique_lock<std::mutex>& lock,
                                    std::unique_ptr<CompactionTask> task);
+  Status RunManualCompaction(int level);
   void BackgroundWorkerLoop();
   void CleanupObsoleteFilesLocked();
   SequenceNumber SmallestSnapshotLocked() const noexcept;
@@ -425,6 +428,7 @@ class DBImpl : public DB {
   std::atomic<uint64_t> bloom_rejects_{0};
   std::atomic<uint64_t> compactions_completed_{0};
   std::atomic<uint64_t> bytes_compacted_{0};
+  uint64_t compaction_entries_dropped_ = 0;
   std::atomic<uint64_t> flushes_completed_{0};
 };
 
@@ -747,6 +751,7 @@ Status DBImpl::RunSingleCompactionLocked(std::unique_lock<std::mutex>& lock,
   // Release task's references to old Version / Tables BEFORE trying to delete files.
   task.reset();
 
+  compaction_entries_dropped_ += result.entries_dropped;
   compactions_completed_.fetch_add(1, std::memory_order_relaxed);
   bytes_compacted_.fetch_add(compacted_bytes, std::memory_order_relaxed);
   CleanupObsoleteFilesLocked();
@@ -838,11 +843,23 @@ Status DBImpl::Get(const ReadOptions& options, const Slice& key,
   total_reads_.fetch_add(1, std::memory_order_relaxed);
   LookupKey lkey(key, snapshot);
 
-  bool deleted = false;
-  if (mem->Get(lkey, value, &deleted)) {
-    return deleted ? Status::NotFound() : Status::OK();
+  auto* trace = options.trace;
+  if (trace) {
+    trace->snapshot_sequence = snapshot;
+    trace->probes.clear();
   }
-  if (imm && imm->Get(lkey, value, &deleted)) {
+  bool deleted = false;
+  auto search = [&](const MemTable& table, ReadProbe::Source source) {
+    ReadProbe* probe = trace ? &trace->probes.emplace_back() : nullptr;
+    if (probe) probe->source = source;
+    bool hit = table.Get(lkey, value, &deleted, probe ? &probe->sequence : nullptr);
+    if (probe && hit) {
+      probe->result = deleted ? ReadProbe::Result::kTombstone : ReadProbe::Result::kValue;
+    }
+    return hit;
+  };
+  if (search(*mem, ReadProbe::Source::kMemTable) ||
+      (imm && search(*imm, ReadProbe::Source::kImmutable))) {
     return deleted ? Status::NotFound() : Status::OK();
   }
 
@@ -914,7 +931,17 @@ Status DBImpl::Flush() {
 Status DBImpl::CompactAll() {
   Status s = Flush();
   if (!s.ok()) return s;
+  return RunManualCompaction(-1);
+}
 
+Status DBImpl::CompactLevel(int level) {
+  if (level < 0 || level >= options_.max_levels - 1) {
+    return Status::InvalidArgument("Level must have a destination below it");
+  }
+  return RunManualCompaction(level);
+}
+
+Status DBImpl::RunManualCompaction(int level) {
   std::unique_lock<std::mutex> lock(mu_);
   // Wait for any in-flight background or manual compaction so compactions never overlap.
   bg_cv_.wait(lock, [this]() {
@@ -934,6 +961,9 @@ Status DBImpl::CompactAll() {
     }
   } guard{&manual_compaction_active_, &bg_cv_};
 
+  if (level >= 0) {
+    return RunSingleCompactionLocked(lock, versions_->PickCompactionForLevel(level));
+  }
   const int max_levels = versions_->Current()->NumLevels();
   for (int l = 0; l < max_levels - 1; ++l) {
     while (!versions_->Current()->Files(l).empty()) {
@@ -951,7 +981,7 @@ Status DBImpl::CompactAll() {
 
       auto task = versions_->PickCompactionForLevel(l);
       if (!task) break;
-      s = RunSingleCompactionLocked(lock, std::move(task));
+      Status s = RunSingleCompactionLocked(lock, std::move(task));
       if (!s.ok()) return s;
     }
   }
@@ -973,6 +1003,10 @@ DBStats DBImpl::GetStats() const {
   stats.bytes_compacted = bytes_compacted_.load(std::memory_order_relaxed);
   stats.flushes_completed = flushes_completed_.load(std::memory_order_relaxed);
   stats.latest_sequence = last_seq_;
+  stats.memtable_entries = mem_->EntryCount();
+  stats.wal_bytes = wal_writer_->FileSize();
+  stats.active_snapshots = snapshots_.size();
+  stats.compaction_entries_dropped = compaction_entries_dropped_;
 
   auto ver = versions_->Current();
   stats.levels.reserve(static_cast<size_t>(ver->NumLevels()));
@@ -984,6 +1018,23 @@ DBStats DBImpl::GetStats() const {
     stats.levels.push_back(ls);
   }
   return stats;
+}
+
+std::vector<LiveFile> DBImpl::GetLiveFiles() const {
+  std::shared_ptr<const Version> version;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    version = versions_->Current();
+  }
+  std::vector<LiveFile> files;
+  for (int level = 0; level < version->NumLevels(); ++level) {
+    for (const auto& file : version->Files(level)) {
+      files.push_back({level, file.file_number, file.file_size,
+                       ExtractUserKey(file.smallest).ToString(),
+                       ExtractUserKey(file.largest).ToString()});
+    }
+  }
+  return files;
 }
 
 Status DB::Open(const Options& options, const std::string& path,

@@ -36,7 +36,8 @@ class Table : public std::enable_shared_from_this<Table> {
   // If that entry is a tombstone, *deleted = true; otherwise *value_out receives the value.
   Status InternalGet(const ReadOptions& options, const Slice& internal_key,
                      std::string* value_out, bool* found, bool* deleted,
-                     std::atomic<uint64_t>* bloom_rejects = nullptr) const;
+                     std::atomic<uint64_t>* bloom_rejects = nullptr,
+                     ReadProbe* probe = nullptr) const;
 
   // Two-level iterator over all InternalKey-Value entries in this SSTable.
   std::unique_ptr<Iterator> NewIterator(const ReadOptions& options) const;
@@ -45,7 +46,8 @@ class Table : public std::enable_shared_from_this<Table> {
   uint64_t FileSize() const noexcept { return file_size_; }
 
   Status ReadBlock(const ReadOptions& options, const BlockHandle& handle,
-                   std::shared_ptr<const std::string>* out) const;
+                   std::shared_ptr<const std::string>* out,
+                   ReadProbe* probe = nullptr) const;
 
  private:
   Table(uint64_t file_number, uint64_t file_size, FILE* file,

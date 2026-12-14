@@ -48,8 +48,15 @@ class DB {
   // Trigger full leveled compaction across all non-empty levels.
   virtual Status CompactAll() = 0;
 
+  // Run one compaction from level to level + 1 without forcing a flush.
+  // L0 selects all its files. Higher levels select the largest file.
+  virtual Status CompactLevel(int level) = 0;
+
   // Retrieve live engine telemetry and level statistics.
   virtual DBStats GetStats() const = 0;
+
+  // Copy the current SSTable layout without scanning data or warming the cache.
+  virtual std::vector<LiveFile> GetLiveFiles() const = 0;
 
   // Destroy a database directory and all of its files.
   static Status DestroyDB(const std::string& path);

@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "kestreldb/diagnostics.h"
+
 namespace kestreldb {
 
 class Snapshot;
@@ -78,6 +80,10 @@ struct ReadOptions {
 
   // If non-null, read as of this MVCC point-in-time snapshot.
   const Snapshot* snapshot = nullptr;
+
+  // Optional caller-owned output, reset by each Get(). Use a separate trace
+  // per concurrent lookup. Iterators ignore this field.
+  ReadTrace* trace = nullptr;
 };
 
 struct LevelStats {
@@ -99,6 +105,10 @@ struct DBStats {
   uint64_t flushes_completed = 0;
   uint64_t latest_sequence = 0;
   std::vector<LevelStats> levels;
+  uint64_t memtable_entries = 0;
+  uint64_t wal_bytes = 0;
+  uint64_t active_snapshots = 0;
+  uint64_t compaction_entries_dropped = 0;
 };
 
 }  // namespace kestreldb

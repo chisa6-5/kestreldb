@@ -29,7 +29,8 @@ class MemTable : public std::enable_shared_from_this<MemTable> {
   // Point lookup for LookupKey (thread-safe for concurrent readers).
   // Sets *found = true if user_key matches (with seq <= lookup_key.seq).
   // If that entry is a deletion tombstone, sets *deleted = true.
-  bool Get(const LookupKey& key, std::string* value, bool* deleted) const;
+  bool Get(const LookupKey& key, std::string* value, bool* deleted,
+           SequenceNumber* sequence = nullptr) const;
 
   // Ordered iterator over InternalKey -> Value entries.
   std::unique_ptr<Iterator> NewIterator() const;

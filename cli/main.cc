@@ -30,16 +30,36 @@ void PrintHelp() {
   std::cout << "Commands:\n"
             << "  put <key> <value>        Insert or update a key-value pair\n"
             << "  get <key>                Lookup a key\n"
+            << "  explain <key> [snap_id]  Trace a single lookup through memory, Bloom and cache\n"
+            << "  files                    Show live SSTable key ranges\n"
             << "  del <key>                Delete a key (writes tombstone)\n"
             << "  scan [prefix]            Scan all keys (or keys matching prefix)\n"
             << "  snap                     Capture an MVCC point-in-time snapshot\n"
             << "  snapget <id> <key>       Read key as of snapshot <id>\n"
             << "  snapdrop <id>            Release snapshot <id>\n"
             << "  flush                    Force flush active MemTable to L0 SSTable\n"
-            << "  compact                  Run full leveled compaction across LSM levels\n"
+            << "  compact [level]          Compact all, or take one step at a source level\n"
             << "  stats                    Display LSM level layout & telemetry\n"
             << "  bench <N>                Quick write/read throughput test for N keys\n"
             << "  quit / exit              Close DB cleanly and exit\n";
+}
+
+void PrintTrace(const ReadTrace& trace) {
+  std::cout << "Read at sequence " << trace.snapshot_sequence << "\n";
+  for (const auto& p : trace.probes) {
+    std::cout << "  ";
+    if (p.source == ReadProbe::Source::kSSTable) {
+      std::cout << "L" << p.level << " #" << p.file_number;
+    } else {
+      std::cout << (p.source == ReadProbe::Source::kMemTable ? "MemTable" : "Immutable");
+    }
+    std::cout << "  " << p.ResultName();
+    if (p.sequence) std::cout << " @" << p.sequence;
+    if (p.block != ReadProbe::Block::kNone) {
+      std::cout << "  " << p.BlockName() << " offset=" << p.block_offset;
+    }
+    std::cout << "\n";
+  }
 }
 
 void PrintStats(const DBStats& st) {
@@ -115,14 +135,34 @@ int main(int argc, char** argv) {
       std::getline(iss >> std::ws, val);
       s = db->Put(WriteOptions{}, key, val);
       std::cout << (s.ok() ? "OK\n" : ("ERR: " + s.ToString() + "\n"));
-    } else if (cmd == "get") {
+    } else if (cmd == "files") {
+      for (const auto& f : db->GetLiveFiles()) {
+        std::cout << "L" << f.level << " #" << f.file_number << "  "
+                  << f.size_bytes << " B  " << std::quoted(f.smallest_key)
+                  << " .. " << std::quoted(f.largest_key) << "\n";
+      }
+    } else if (cmd == "get" || cmd == "explain") {
       std::string key;
       if (!(iss >> key)) {
-        std::cout << "Usage: get <key>\n";
+        std::cout << "Usage: " << cmd << " <key>\n";
         continue;
       }
+      ReadOptions read;
+      ReadTrace trace;
+      if (cmd == "explain") {
+        read.trace = &trace;
+        if (iss >> std::ws && !iss.eof()) {
+          int id;
+          if (!(iss >> id) || !snapshots.contains(id)) {
+            std::cout << "Usage: explain <key> [valid_snap_id]\n";
+            continue;
+          }
+          read.snapshot = snapshots.at(id);
+        }
+      }
       std::string val;
-      s = db->Get(ReadOptions{}, key, &val);
+      s = db->Get(read, key, &val);
+      if (read.trace) PrintTrace(trace);
       if (s.ok()) {
         std::cout << "\"" << val << "\"\n";
       } else if (s.IsNotFound()) {
@@ -154,6 +194,7 @@ int main(int argc, char** argv) {
                   << it->value().ToString() << "\"\n";
         ++count;
       }
+      if (!it->status().ok()) std::cout << "ERR: " << it->status().ToString() << "\n";
       std::cout << "(" << count << " keys)\n";
     } else if (cmd == "snap") {
       const Snapshot* snap = db->GetSnapshot();
@@ -192,7 +233,11 @@ int main(int argc, char** argv) {
       s = db->Flush();
       std::cout << (s.ok() ? "Flushed to L0.\n" : ("ERR: " + s.ToString() + "\n"));
     } else if (cmd == "compact") {
-      s = db->CompactAll();
+      int level;
+      iss >> std::ws;
+      if (iss.eof()) s = db->CompactAll();
+      else if (iss >> level) s = db->CompactLevel(level);
+      else s = Status::InvalidArgument("Usage: compact [level]");
       std::cout << (s.ok() ? "Compaction complete.\n"
                            : ("ERR: " + s.ToString() + "\n"));
     } else if (cmd == "stats") {

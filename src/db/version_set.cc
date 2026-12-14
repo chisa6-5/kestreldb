@@ -206,13 +206,26 @@ Status Version::Get(const ReadOptions& options, const LookupKey& key,
   Slice ukey = key.user_key();
   Slice ikey = key.internal_key();
 
+  auto search = [&](const FileMetadata& file, int level) {
+    ReadProbe* probe = nullptr;
+    if (options.trace) {
+      probe = &options.trace->probes.emplace_back();
+      probe->source = ReadProbe::Source::kSSTable;
+      probe->level = level;
+      probe->file_number = file.file_number;
+    }
+    Status s = file.table->InternalGet(options, ikey, value, found, deleted,
+                                       bloom_rejects, probe);
+    if (probe && !s.ok()) probe->result = ReadProbe::Result::kError;
+    return s;
+  };
+
   // Level 0: files may overlap; search newest file first (highest file_number).
   const auto& l0 = levels_[0];
   for (auto it = l0.rbegin(); it != l0.rend(); ++it) {
     if (ukey.compare(ExtractUserKey(it->smallest)) >= 0 &&
         ukey.compare(ExtractUserKey(it->largest)) <= 0) {
-      Status s = it->table->InternalGet(options, ikey, value, found, deleted,
-                                        bloom_rejects);
+      Status s = search(*it, 0);
       if (!s.ok() || *found) return s;
     }
   }
@@ -235,8 +248,7 @@ Status Version::Get(const ReadOptions& options, const LookupKey& key,
 
     if (left < files.size() &&
         ExtractUserKey(files[left].smallest).compare(ukey) <= 0) {
-      Status s = files[left].table->InternalGet(options, ikey, value, found,
-                                                deleted, bloom_rejects);
+      Status s = search(files[left], static_cast<int>(level));
       if (!s.ok() || *found) return s;
     }
   }
