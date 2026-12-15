@@ -1,135 +1,119 @@
-<div align="center">
+![KestrelDB · C++20 嵌入式键值存储引擎](docs/assets/wordmark.svg)
 
-# KestrelDB
+<p align="center">
+  <a href="https://github.com/chisa6-5/kestreldb/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/chisa6-5/kestreldb/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  &nbsp; <a href="https://chisa6-5.github.io/kestreldb/?lang=zh"><strong>打开在线实验室 ↗</strong></a>
+  &nbsp; · &nbsp; <a href="README.md">English</a>
+  &nbsp; · &nbsp; <a href="docs/architecture.md">存储格式</a>
+  &nbsp; · &nbsp; <a href="benchmarks/README.md">性能实验</a>
+  &nbsp; · &nbsp; <a href="LICENSE">MIT</a>
+</p>
 
-**基于现代 C++20 从零打造的高性能、零依赖嵌入式 LSM-Tree 存储引擎**
+**KestrelDB** 是用 C++20 实现的嵌入式 LSM 树存储引擎，核心库没有第三方运行时依赖。给 `Get` 传入一个 `ReadTrace`，就能看到这次查询排除了哪些表、读到了哪个版本，以及数据块来自文件还是缓存。
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](https://en.cppreference.com/w/cpp/20)
-[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-2ea44f?style=flat-square)]()
-[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-informational?style=flat-square)](docs/ci.yml)
+[![查询 sensor/0420，Bloom 过滤器排除三张表，最终在 L2 读到版本 211。点击进入交互实验。](docs/assets/explorer-zh.png)](https://chisa6-5.github.io/kestreldb/?lang=zh)
 
-[English](README.md) · [简体中文](README_CN.md) · [架构与磁盘格式文档](docs/architecture.md)
+## 三个可以动手验证的实验
 
-</div>
+[在线实验室](https://chisa6-5.github.io/kestreldb/?lang=zh) 和命令行工具使用同一份 C++ 引擎。浏览器通过 WebAssembly 执行代码，数据保存在当前标签页的内存文件系统中。刷新即可重置，也可以[下载单文件离线版](https://github.com/chisa6-5/kestreldb/raw/refs/heads/gh-pages/index.html)。
 
----
+| 操作 | 看什么 |
+| --- | --- |
+| [追踪一次读取](https://chisa6-5.github.io/kestreldb/?lang=zh) | 初始查询 `0420` 先排除三张表，再读取 L2 文件中偏移量为 681 的数据块。再点一次「追踪」，观察缓存命中。 |
+| [读取已删除的键](https://chisa6-5.github.io/kestreldb/?lang=zh) | 选 `0612`，最新读取遇到删除标记就停止。切到「快照 · 500」能读到旧值。保留快照，依次点「刷盘」和「压实 L0」，验证旧值是否仍在。 |
+| [截断预写日志](https://chisa6-5.github.io/kestreldb/?lang=zh#wal) | 在「少 1 字节」和「完整日志」之间切换。三条更新要么全部生效，要么全部跳过。每次调整都会截断独立实验库的日志文件并重新打开数据库。 |
 
-**KestrelDB** 是一个完全使用 **现代 C++20** 从零实现的持久化嵌入式键值存储引擎，**零外部第三方依赖**。参考 RocksDB / LevelDB 的核心分层架构设计，实测提供 **23 万+ QPS 写入**、**近 70 万 QPS 随机点查**、**348 万 QPS 布隆过滤空查拦截** 与 **989 MB/s 有序范围扫描**，完整支持 WAL 崩溃恢复、MVCC 快照隔离、后台 Leveled Compaction 与自研 FastLZ77 块压缩。
+## 编译和运行
 
----
+准备支持 C++20 的编译器、CMake 和本机构建工具，在仓库根目录执行以下命令。
 
-## 核心工程特性
-
-| 核心模块 | 技术实现细节 |
-| :--- | :--- |
-| **内存写缓冲（MemTable）** | 指针碰撞 `Arena` 内存池 + 读无锁 `SkipList`（`acquire`/`release` 原子指针），支持 O(1) 近似内存占用统计 |
-| **持久化与崩溃恢复** | 32 KiB 分块帧格式 **WAL (`.wal`)** 与 **`MANIFEST`**，全链路 Castagnoli **CRC32C** 校验，可安全容忍断电半写尾记录 |
-| **MVCC 快照隔离** | 56 位单调递增序列号编码至 `InternalKey`，支持一致性只读快照，跨越 Flush 与 Compaction 仍精确可读历史版本 |
-| **不可变磁盘表（SSTable）** | 4 KiB 前缀压缩 Data Block（带二分检索重启点）、逐块 CRC32C 校验与 48 字节固定魔数 Footer |
-| **零依赖块压缩** | 内置 12-bit 哈希表 **FastLZ77** 压缩器，不可压缩数据自动回退原文存储，避免空间膨胀 |
-| **布隆过滤器** | Kirsch-Mitzenmacher 双重哈希 Bloom Filter（10 bits/key，实测 **99.19%** 区间内空查零磁盘 I/O 拦截） |
-| **分片缓存** | 16 分片线程安全 **Sharded LRU Block Cache**，按 `(file_number, block_offset)` 散列，显著消除高并发读锁竞争 |
-| **分层压缩（Compaction）** | 独立后台线程自动执行 L0->L1->Lk 归并、保证 L1+ 键范围严格不重叠，以及快照安全的墓碑与旧版本 GC |
-| **工程完备度** | 交互式终端 REPL（`kestreldb-cli`）、YCSB 风格延迟压测套件（`kestreldb-bench`）、16 项单元/崩溃/并发测试、跨平台 GitHub Actions CI |
-
----
-
-## 整体架构
-
-```mermaid
-flowchart TB
-    Client["应用层 / 交互式 CLI"]
-
-    subgraph WritePath["写入路径（顺序追加 + 原子批写）"]
-        WB["WriteBatch + 单调序列号分配"]
-        WAL["预写日志 WAL (.wal)<br/>32 KiB 分块 + CRC32C 校验"]
-        MEM["活跃 MemTable<br/>Arena 内存池 + 并发可读 SkipList"]
-        IMM["只读 ImmMemTable<br/>（冻结等待后台落盘）"]
-    end
-
-    subgraph ReadAccel["读取加速层"]
-        CACHE["16 分片线程安全 LRU Block Cache"]
-        BLOOM["SSTable 级 Bloom Filter<br/>（双重哈希快速判空）"]
-    end
-
-    subgraph Storage["磁盘分层 LSM-Tree"]
-        L0["Level 0：键范围可重叠 SSTable<br/>（MemTable 直接 Flush 生成）"]
-        L1["Level 1：有序不重叠 SSTable<br/>（容量预算 10 MiB）"]
-        L2["Level 2..6：按 10 倍指数扩容<br/>（前缀压缩 + FastLZ77 块压缩）"]
-        MAN["CURRENT -> MANIFEST-xxxxxx<br/>（原子更新的版本元数据日志）"]
-    end
-
-    BG["后台 Flush 与 Leveled Compaction 线程<br/>（K 路归并 + 快照安全墓碑回收）"]
-
-    Client -->|"Put / Delete / WriteBatch"| WB
-    WB -->|"1. 顺序落盘"| WAL
-    WB -->|"2. 写入内存跳表"| MEM
-    MEM -->|"达到 4 MiB 阈值冻结"| IMM
-    IMM -->|"落盘为 SSTable"| BG
-    BG -->|"原子提交 VersionEdit"| MAN
-    BG -->|"生成 L0 / 触发分层合并"| L0
-    L0 -->|"Leveled Compaction"| L1 --> L2
-
-    Client -->|"Get / Snapshot / Range Scan"| MEM
-    Client -.->|"未命中"| IMM
-    Client -.->|"O(log F) 二分定位文件"| BLOOM
-    BLOOM -.->|"可能存在"| CACHE
-    CACHE -.->|"缓存未命中 + CRC 校验"| L0
-    CACHE -.-> L1
-    CACHE -.-> L2
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+./build/kestreldb-cli ./demo-db
 ```
 
-详细二进制格式与设计规范请参阅 [docs/architecture.md](docs/architecture.md)。
+如果使用 Visual Studio 生成器，程序位于 `build/Release/`。使用 GNU Make 和 POSIX shell 时，也可以运行 `make -j` 和 `make test`。
 
----
+在一个新数据库中输入下面的命令。
 
-## 实测性能基准
-
-测试环境：**Intel Core i7-14650HX**（Windows 11，GCC 16.1.0 `-std=c++20 -O3`，100,000 条记录，16B Key + 100B 结构化 Value，开启 FastLZ77 压缩 + 10-bit Bloom Filter + 32 MiB 16 分片 LRU 缓存）：
-
-| 测试场景 | 吞吐量 (ops/sec) | 吞吐带宽 (MB/s) | p50 (us) | p95 (us) | p99 (us) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `fillseq`（顺序写） | **230,986** | 25.55 | 3.00 | 6.00 | 9.00 |
-| `fillrandom`（随机写 + 自动落盘合并） | **227,631** | 25.18 | 3.00 | 7.00 | 9.00 |
-| `readrandom`（随机点查） | **694,879** | 76.87 | 1.00 | 2.00 | 14.00 |
-| `readmissing`（区间内空查 / Bloom 拦截） | **3,483,228** | 53.15 | 0.00 | 1.00 | 1.00 |
-| `rangescan`（100 键有序范围扫描） | **89,413** | **989.15** | 10.00 | 14.00 | 35.00 |
-| `mixed_mt`（4 线程 80% 读 / 20% 写） | **571,945** | 63.27 | 3.00 | 25.00 | 76.00 |
-
-- **布隆过滤拦截率**：`99,187 / 100,000`（**99.19%**）区间内不存在的 Key 直接被拦截，零磁盘块读取。
-- **块缓存命中率**：随机点查命中率达 **87.46%**。
-- **后台压缩**：全流程自动完成 17 次分层 Compaction（重写 `77.17 MiB`），零读写错误。
-
----
-
-## 快速构建与运行
-
-### 使用 CMake（Linux / macOS / Windows 通用）
-
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+```text
+put sensor:1 22
+snap
+put sensor:1 30
+flush
+compact 0
+files
+explain sensor:1 1
+explain sensor:1
 ```
 
-### 使用 GNU Make
+第一次读取按快照 1 查找，得到旧值。第二次读取拿到最新值，直接命中同一数据块的缓存。
 
-```bash
-make -j
-make test
-make bench
+```text
+Read at sequence 1
+  MemTable  miss
+  L1 #5  value @1  file offset=0
+"22"
+Read at sequence 2
+  MemTable  miss
+  L1 #5  value @2  cache offset=0
+"30"
 ```
 
-### 运行交互式终端 & 压测工具
+## 接入自己的 C++ 项目
 
-```bash
-./build/kestreldb-cli ./demo_db
-./build/kestreldb-bench 100000
+先将头文件、静态库和 CMake 配置安装到本地目录。下面的[独立示例](examples/trace/main.cc)会链接安装好的库，执行原子批写与单层压实，再分别读取快照和最新版本。
+
+```sh
+cmake --install build --config Release --prefix ./out
+cmake -S examples/trace -B build/trace -DCMAKE_PREFIX_PATH="$PWD/out" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/trace --config Release
+./build/trace/trace
 ```
 
----
+在自己项目的 `CMakeLists.txt` 中链接导出的目标。
 
-## 开源协议
+```cmake
+find_package(KestrelDB CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE KestrelDB::kestreldb)
+```
 
-本项目基于 [MIT License](LICENSE) 开源。
+需要追踪时，通过 `ReadOptions` 传入结果对象。每次查询都会清空上一次的记录，并发查询应各自使用独立对象。
+
+```cpp
+kestreldb::ReadTrace trace;
+std::string value;
+auto status = db->Get({.trace = &trace}, "sensor:1", &value);
+for (const auto& probe : trace.probes) {
+  std::cout << probe.ResultName() << "  " << probe.BlockName() << '\n';
+}
+```
+
+[数据库接口](include/kestreldb/db.h) · [配置参数](include/kestreldb/options.h) · [追踪字段](include/kestreldb/diagnostics.h)
+
+## Bloom 过滤器和块缓存各自带来多少收益？
+
+下表是每秒操作数。每种配置独立运行 **5 轮取中位数**，每轮 10 万个键。测试机为 Intel Core i7-14650HX，系统为 Windows 11，编译器为 GCC 16.1.0。工作集能放进 32 MiB 的块缓存。写入启用 WAL，`sync=false`。
+
+| 负载 | 两者开启 | 关闭 Bloom | 关闭块缓存 |
+| --- | ---: | ---: | ---: |
+| 随机读取命中 | 713,313 | 721,012 | 83,167 |
+| 查询不存在的键 | 3,542,582 | 1,313,836 | 2,698,473 |
+| 每次扫描 100 个键 | 98,135 | 98,551 | 22,126 |
+
+Bloom 的收益主要来自空查询。10 万次空查询中，开启过滤器后，块缓存探测次数从 99,997 降到 810。对于确定存在的键，这组测试中关闭过滤器反而略快。
+
+[测试过程与 p99 延迟](benchmarks/README.md) · [15 轮原始数据](benchmarks/results/windows-gcc.json) · [复现实验](benchmarks/compare.py)
+
+## 实现与边界
+
+| 路径 | 实现 |
+| --- | --- |
+| 写入 | [原子批次](include/kestreldb/write_batch.h)先追加到带 CRC32C 校验的[预写日志](src/db/wal.cc)，再插入由内存池分配的[跳表](src/db/skiplist.h)。 |
+| 读取 | [版本选择](src/db/version_set.cc)按新到旧的顺序查找 L0，更深的每层至多查一张表。[SSTable](src/table/table.cc) 使用 Bloom 过滤器、重启点和分片 LRU 缓存。 |
+| 压实 | [归并逻辑](src/db/compaction.cc)保留最老快照需要的版本，同一用户键不会被拆到两个输出文件中。数据块按压缩收益选择是否启用 [LZ77](src/util/compression.cc)。 |
+| 恢复 | [故障测试](tests/test_recovery.cc)覆盖日志和清单损坏、批次截断、日志丢失、数据块损坏，以及写进程跳过析构直接退出后重新打开数据库。 |
+
+原生版本对目录加独占锁，多线程应共享同一个数据库句柄。快照只在当前句柄内有效，关闭前应释放。默认写入会刷新标准库缓冲区，需要逐次请求文件同步时使用 `{.sync = true}`。现有测试验证了进程退出和文件损坏场景，未验证不同设备和文件系统上的断电持久性。详见[架构说明](docs/architecture.md)。

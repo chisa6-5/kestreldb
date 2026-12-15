@@ -1,229 +1,121 @@
-<div align="center">
+![KestrelDB · Embedded key-value storage in C++20](docs/assets/wordmark.svg)
 
-# KestrelDB
+<p align="center">
+  <a href="https://github.com/chisa6-5/kestreldb/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/chisa6-5/kestreldb/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  &nbsp; <a href="https://chisa6-5.github.io/kestreldb/?lang=en"><strong>Open Engine Lab ↗</strong></a>
+  &nbsp; · &nbsp; <a href="README_CN.md">简体中文</a>
+  &nbsp; · &nbsp; <a href="docs/architecture.md">Storage format</a>
+  &nbsp; · &nbsp; <a href="benchmarks/README.md">Benchmarks</a>
+  &nbsp; · &nbsp; <a href="LICENSE">MIT</a>
+</p>
 
-**A High-Performance, Zero-Dependency Embedded LSM-Tree Storage Engine in Modern C++20**
+**KestrelDB** is an embedded LSM-tree with a built-in read trace. A single `Get` can tell you which tables the Bloom filters ruled out, which version won, and whether its block came from a file or the cache. The C++20 library has no third-party runtime dependencies.
 
-[![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus&logoColor=white)](https://en.cppreference.com/w/cpp/20)
-[![Dependencies](https://img.shields.io/badge/Dependencies-Zero-2ea44f?style=flat-square)]()
-[![License](https://img.shields.io/badge/License-MIT-blue?style=flat-square)](LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20macOS%20%7C%20Windows-informational?style=flat-square)](docs/ci.yml)
+[![A lookup for sensor/0420 skips three SSTables and reads version 211 from L2. Open the interactive lab.](docs/assets/explorer-en.png)](https://chisa6-5.github.io/kestreldb/?lang=en)
 
-[English](README.md) · [简体中文](README_CN.md) · [Architecture Spec](docs/architecture.md)
+## Three experiments in the browser
 
-</div>
+The [lab](lab/README.md) runs the same C++ engine as the CLI, compiled to WebAssembly. Files live in the tab's memory. Reload to reset the sample.
 
----
+| Try this | What to watch |
+| --- | --- |
+| [Trace a read](https://chisa6-5.github.io/kestreldb/?lang=en) | The first read of `0420` rules out three tables and reads block offset 681 in L2. Press **Trace** again to see the cache hit. |
+| [Read a deleted key](https://chisa6-5.github.io/kestreldb/?lang=en) | Select `0612`. The latest read stops at a tombstone. Switch to **Snapshot · 500** to recover the older value, then flush and compact with the snapshot pinned. |
+| [Cut a write-ahead log](https://chisa6-5.github.io/kestreldb/?lang=en#wal) | Choose **1 byte short** and then **Complete log**. The same three mutations go from zero visible updates to all three. Each change truncates a file and reopens a separate database. |
 
-**KestrelDB** is a persistent, embedded key-value storage engine built from scratch in **modern C++20** with **zero external dependencies**. Modeled after the core storage architecture of RocksDB and LevelDB, it delivers **>230K writes/sec**, **~700K point reads/sec**, **3.48M Bloom-filtered negative lookups/sec**, and **~989 MB/s ordered range scans**, complete with crash-safe Write-Ahead Logging, MVCC snapshots, background leveled compaction, and built-in LZ77 block compression.
+[Download the single-file lab](https://github.com/chisa6-5/kestreldb/raw/refs/heads/gh-pages/index.html) to run it offline.
 
----
+## Build and run
 
-## Core Engineering Highlights
+Use a C++20 compiler, CMake and a native build tool.
 
-| Subsystem | Implementation Details |
-| :--- | :--- |
-| **In-Memory Write Buffer** | Bump-pointer `Arena` allocator + lock-free-read `SkipList` (`acquire`/`release` atomics) with O(1) memory accounting |
-| **Durability & Crash Recovery** | 32 KiB block-framed **Write-Ahead Log (`.wal`)** & **`MANIFEST`** protected by masked **Castagnoli CRC32C**; tolerates torn tail writes on power loss |
-| **MVCC & Snapshots** | 56-bit monotonic sequence numbers packed into `InternalKey`; point-in-time `Snapshot` isolation survives flushes & compactions |
-| **Immutable SSTables (`.sst`)** | Prefix-compressed 4 KiB Data Blocks with binary-searchable restart points, per-block CRC32C verification, and 48-byte fixed magic Footer |
-| **Zero-Dep Compression** | Built-in **FastLZ77** hash-table block compressor with automatic raw fallback for incompressible payloads |
-| **Bloom Filters** | Kirsch-Mitzenmacher double-hashing Bloom filters (10 bits/key -> **99.19%** negative lookup rejection with zero disk I/O) |
-| **Block Cache** | 16-shard thread-safe **Sharded LRU Cache** keyed by `(file_number, block_offset)` to eliminate lock contention under parallel reads |
-| **Leveled Compaction** | Dedicated background worker thread performing L0->L1->Lk merges, non-overlapping L1+ key-range invariants, and snapshot-safe tombstone GC |
-| **Tooling & Verification** | Interactive REPL (`kestreldb-cli`), YCSB-style latency benchmark (`kestreldb-bench`), 16-test unit/crash/stress suite, and 4-platform GitHub Actions CI |
-
----
-
-## System Architecture
-
-```mermaid
-flowchart TB
-    Client["Client Application / CLI"]
-
-    subgraph WritePath["Write Path (Append-Only & Atomic)"]
-        WB["WriteBatch + Sequence Assignment"]
-        WAL["Write-Ahead Log (.wal)<br/>32 KiB Blocks + CRC32C"]
-        MEM["Active MemTable<br/>Arena + Lock-Free-Read SkipList"]
-        IMM["Immutable MemTable<br/>(Frozen for Background Flush)"]
-    end
-
-    subgraph ReadAccel["Read Acceleration Layer"]
-        CACHE["16-Shard Thread-Safe LRU Block Cache"]
-        BLOOM["Per-SSTable Bloom Filters<br/>(Kirsch-Mitzenmacher Double Hash)"]
-    end
-
-    subgraph Storage["On-Disk Leveled LSM-Tree"]
-        L0["Level 0: Overlapping SSTables<br/>(Flushed Directly from MemTable)"]
-        L1["Level 1: Non-Overlapping Sorted SSTables<br/>(Budget: 10 MiB)"]
-        L2["Level 2..6: Exponentially Scaled Levels<br/>(10x per Level, FastLZ77 + Prefix Compression)"]
-        MAN["CURRENT -> MANIFEST-xxxxxx<br/>(Atomic VersionSet Metadata Log)"]
-    end
-
-    BG["Background Compaction & Flush Thread<br/>(K-Way MergingIterator + Snapshot-Safe GC)"]
-
-    Client -->|"Put / Delete / WriteBatch"| WB
-    WB -->|"1. Durable Append"| WAL
-    WB -->|"2. In-Memory Insert"| MEM
-    MEM -->|"Freeze >= 4 MiB"| IMM
-    IMM -->|"Flush SSTable"| BG
-    BG -->|"Install VersionEdit"| MAN
-    BG -->|"Write L0 / Compact L0->L1->Lk"| L0
-    L0 -->|"Leveled Compaction"| L1 --> L2
-
-    Client -->|"Get / Snapshot / Range Scan"| MEM
-    Client -.->|"Miss"| IMM
-    Client -.->|"O(log F) Binary Search"| BLOOM
-    BLOOM -.->|"May Match"| CACHE
-    CACHE -.->|"Cache Miss + CRC32C Check"| L0
-    CACHE -.-> L1
-    CACHE -.-> L2
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+./build/kestreldb-cli ./demo-db
 ```
 
-For full binary layout specifications (SSTable footer, prefix-compressed block entries, WAL fragmentation, and compaction invariants), see [docs/architecture.md](docs/architecture.md).
+Visual Studio places executables in `build/Release/`. With GNU Make and a POSIX shell, `make -j` and `make test` are also supported.
 
----
+In a fresh database, run the following commands.
 
-## Benchmarks
-
-Measured on **Intel Core i7-14650HX** (Windows 11, GCC 16.1.0 `-std=c++20 -O3`, 100,000 entries, 16-byte keys, 100-byte structured payloads, FastLZ77 compression + 10-bit Bloom filters + 32 MiB 16-shard LRU cache):
-
-| Workload | Throughput (ops/sec) | Bandwidth (MB/s) | p50 (us) | p95 (us) | p99 (us) |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| `fillseq` (Sequential Write) | **230,986** | 25.55 | 3.00 | 6.00 | 9.00 |
-| `fillrandom` (Random Write + Flushes) | **227,631** | 25.18 | 3.00 | 7.00 | 9.00 |
-| `readrandom` (Random Point Read) | **694,879** | 76.87 | 1.00 | 2.00 | 14.00 |
-| `readmissing` (In-Range Bloom Reject) | **3,483,228** | 53.15 | 0.00 | 1.00 | 1.00 |
-| `rangescan` (100-Key Ordered Scan) | **89,413** | **989.15** | 10.00 | 14.00 | 35.00 |
-| `mixed_mt` (4 Threads, 80%R / 20%W) | **571,945** | 63.27 | 3.00 | 25.00 | 76.00 |
-
-- **Bloom Filter Efficacy**: `99,187 / 100,000` (**99.19%**) in-range missing key lookups short-circuited without reading a single Data Block from disk.
-- **Block Cache Hit Rate**: **87.46%** across randomized SSTable reads.
-- **Compaction Activity**: 17 live compactions executed seamlessly (`77.17 MiB` rewritten) with zero read errors.
-
----
-
-## Quick Start
-
-### Build with CMake (Linux / macOS / Windows)
-
-```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-ctest --test-dir build --output-on-failure
+```text
+put sensor:1 22
+snap
+put sensor:1 30
+flush
+compact 0
+files
+explain sensor:1 1
+explain sensor:1
 ```
 
-### Build with GNU Make
+The first lookup uses snapshot 1. The latest value lives in the same data block.
 
-```bash
-make -j
-make test
-make bench
+```text
+Read at sequence 1
+  MemTable  miss
+  L1 #5  value @1  file offset=0
+"22"
+Read at sequence 2
+  MemTable  miss
+  L1 #5  value @2  cache offset=0
+"30"
 ```
 
----
+## Embed the library
 
-## C++20 Embedded API Example
+Install the headers, static library and CMake package into a local prefix. The [standalone example](examples/trace/main.cc) uses the installed package, writes an atomic batch, compacts L0 and reads both versions.
+
+```sh
+cmake --install build --config Release --prefix ./out
+cmake -S examples/trace -B build/trace -DCMAKE_PREFIX_PATH="$PWD/out" -DCMAKE_BUILD_TYPE=Release
+cmake --build build/trace --config Release
+./build/trace/trace
+```
+
+In your application's CMake project, link the exported target.
+
+```cmake
+find_package(KestrelDB CONFIG REQUIRED)
+target_link_libraries(my_app PRIVATE KestrelDB::kestreldb)
+```
+
+Tracing is opt-in. A normal `Get` leaves the probe list unallocated. A traced `Get` resets the caller's trace and records only the sources it actually probes.
 
 ```cpp
-#include <iostream>
-#include <memory>
-#include <string>
-
-#include "kestreldb/db.h"
-
-int main() {
-  kestreldb::Options opts;
-  opts.create_if_missing = true;
-  opts.bloom_bits_per_key = 10;
-  opts.compression = kestreldb::CompressionType::kFastLZ;
-
-  std::unique_ptr<kestreldb::DB> db;
-  if (!kestreldb::DB::Open(opts, "./my_store", &db).ok()) {
-    return 1;
-  }
-
-  // 1. Single Put & Atomic WriteBatch
-  db->Put({}, "user:1001", "Alice");
-
-  kestreldb::WriteBatch batch;
-  batch.Put("user:1002", "Bob");
-  batch.Put("user:1003", "Charlie");
-  batch.Delete("user:1001");
-  db->Write({.sync = true}, batch);
-
-  // 2. MVCC Point-in-Time Snapshot Isolation
-  const kestreldb::Snapshot* snap = db->GetSnapshot();
-  db->Put({}, "user:1002", "Bob (Updated)");
-
-  std::string historical, latest;
-  db->Get({.snapshot = snap}, "user:1002", &historical);  // "Bob"
-  db->Get({}, "user:1002", &latest);                      // "Bob (Updated)"
-  db->ReleaseSnapshot(snap);
-
-  // 3. Ordered Range Scan
-  auto it = db->NewIterator({});
-  for (it->Seek("user:"); it->Valid() && it->key().starts_with("user:"); it->Next()) {
-    std::cout << it->key().ToString() << " => " << it->value().ToString() << "\n";
-  }
-  return 0;
+kestreldb::ReadTrace trace;
+std::string value;
+auto status = db->Get({.trace = &trace}, "sensor:1", &value);
+for (const auto& probe : trace.probes) {
+  std::cout << probe.ResultName() << "  " << probe.BlockName() << '\n';
 }
 ```
 
----
+See the [DB interface](include/kestreldb/db.h), [options](include/kestreldb/options.h) and [trace format](include/kestreldb/diagnostics.h). Use a separate trace for each concurrent operation.
 
-## Interactive CLI REPL
+## What do the filters and cache buy?
 
-```text
-$ ./build/kestreldb-cli ./demo_db
+Median operations per second across **five runs per configuration**, each using 100,000 keys on an Intel Core i7-14650HX with Windows 11 and GCC 16.1.0. The working set fits in the 32 MiB block cache. The WAL is on with `sync=false`.
 
- _  __         _            _ ____  ____
-| |/ /___  ___| |_ _ __ ___| |  _ \| __ )
-| ' // _ \/ __| __| '__/ _ \ | | | |  _ \
-| . \  __/\__ \ |_| | |  __/ | |_| | |_) |
-|_|\_\___||___/\__|_|  \___|_|____/|____/
+| Workload | Both enabled | No Bloom | No block cache |
+| --- | ---: | ---: | ---: |
+| Random hit | 713,313 | 721,012 | 83,167 |
+| Absent key | 3,542,582 | 1,313,836 | 2,698,473 |
+| 100-key scan | 98,135 | 98,551 | 22,126 |
 
-  KestrelDB v1.0 — Embedded LSM-Tree Storage Engine (C++20)
+Bloom filters helped absent keys most. Across 100,000 misses they reduced data-block cache probes from 99,997 to 810. Positive reads ran slightly faster with the filter disabled on this workload.
 
-kestrel> put engine kestreldb
-OK
-kestrel> snap
-Captured snapshot #1 (seq=1)
-kestrel> put engine kestreldb_v2
-OK
-kestrel> snapget 1 engine
-[snap #1] "kestreldb"
-kestrel> flush
-Flushed to L0.
-kestrel> stats
-+--------------------------------------------------+
-|            KestrelDB Engine Telemetry            |
-+--------------------------------------------------+
-  Latest Sequence : 2
-  Flushes         : 1
-  Level   Files    Size (KiB)
-  L0     1        0.17
-```
+[Method and p99 latency](benchmarks/README.md) · [All 15 raw runs](benchmarks/results/windows-gcc.json) · [Reproduction script](benchmarks/compare.py)
 
----
+## Inside the engine
 
-## Project Layout
+| Path | Implementation |
+| --- | --- |
+| Write | [Write batches](include/kestreldb/write_batch.h) append to a [CRC32C-framed WAL](src/db/wal.cc) before entering an arena-backed [skip list](src/db/skiplist.h). |
+| Read | [Version selection](src/db/version_set.cc) searches overlapping L0 tables newest first, then at most one table per deeper level. [SSTables](src/table/table.cc) use Bloom filters, restart points and a sharded LRU cache. |
+| Compaction | The [merge](src/db/compaction.cc) keeps versions needed by the oldest live snapshot and never splits one user key across output tables. Data blocks use [LZ77 compression](src/util/compression.cc) when it saves space. |
+| Recovery | [Fault tests](tests/test_recovery.cc) cover corrupt WAL and manifest records, truncated batches, a lost log, damaged data blocks and reopening after a writer exits without running destructors. |
 
-```text
-kestreldb/
-├── include/kestreldb/    # Public C++20 API (DB, Options, Slice, Status, WriteBatch, Iterator, Snapshot)
-├── src/
-│   ├── util/             # Castagnoli CRC32C, Varint Coding, Arena, BloomFilter, Sharded LRU, FastLZ77
-│   ├── table/            # Prefix-Compressed BlockBuilder/Block, SSTable Builder/Reader, K-Way Merger
-│   └── db/               # Lock-Free-Read SkipList, MemTable, 32KiB Framed WAL, VersionSet/Manifest, Compaction, DBImpl
-├── cli/                  # Interactive REPL binary (kestreldb-cli)
-├── benchmarks/           # YCSB-inspired throughput & tail-latency benchmark suite (kestreldb-bench)
-├── tests/                # 4 test suites (16 tests: util, SSTable/CRC, WAL/SkipList, MVCC/Crash/Compaction/MT-stress)
-└── docs/                 # On-disk format specification & cross-platform CI template (ci.yml)
-```
-
----
-
-## License
-
-Released under the [MIT License](LICENSE).
+**Operating limits.** Share one native DB handle across threads. Native opens take an exclusive directory lock. Snapshots are handle-local and must be released before closing. The default write path flushes stdio but does not request a per-write filesystem sync. Use `{.sync = true}` for that. The tests cover process exit and file damage. Power-loss durability across devices and filesystems remains unverified. See the [architecture notes](docs/architecture.md).

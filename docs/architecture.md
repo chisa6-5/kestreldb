@@ -1,104 +1,103 @@
-# KestrelDB Architecture & On-Disk Format Specification
+# How KestrelDB stores a key
 
-This document describes the internal architecture, concurrency model, compaction invariants, and binary on-disk formats of **KestrelDB**.
+The native library and the [browser lab](../lab/README.md) share the write path, index, compaction and recovery code. The native build uses OS files, an exclusive directory lock and a background worker by default. The lab runs in a single WebAssembly instance with a private in-memory filesystem and explicit compaction.
 
----
-
-## 1. Storage Engine Overview
-
-KestrelDB implements a **Log-Structured Merge-Tree (LSM-Tree)** optimized for high write throughput, predictable tail latency, and crash-safe durability with zero third-party dependencies.
-
-### Write Path
-1. Every `Put`, `Delete`, or `WriteBatch` is assigned a monotonically increasing 56-bit `SequenceNumber`.
-2. The mutation batch is serialized into a single CRC32C-checksummed record and appended to the active **Write-Ahead Log (`.wal`)**. If `WriteOptions::sync == true`, the WAL is flushed via `fsync` / `_commit`.
-3. Entries are inserted into the active **MemTable** (an `Arena`-backed lock-free-read `SkipList`) ordered by `InternalKey`.
-4. When `MemTable::ApproximateMemoryUsage() >= Options::write_buffer_size`, the active MemTable is frozen into `imm_`, a fresh WAL & MemTable are allocated, and the background worker thread flushes `imm_` to a Level-0 SSTable (`0000xx.sst`) without blocking concurrent reads or writes.
-
-### Read Path & MVCC Isolation
-A point lookup `Get(key)` at snapshot sequence `S` constructs a stack-allocated `LookupKey(key, S)` and probes in strict recency order:
-1. Active `MemTable` (lock-free `SkipList` lookup via `acquire`/`release` pointers)
-2. Immutable `ImmMemTable` (if a flush is in progress)
-3. Level 0 SSTables (searched newest `file_number` to oldest, filtered by `[smallest, largest]` key range and **Bloom Filter**)
-4. Levels `1 .. N-1` (strictly non-overlapping sorted files: `O(log F)` binary search selects at most **one** candidate SSTable per level, followed by **Bloom Filter** short-circuiting and **Sharded LRU Block Cache** lookup)
-
-Readers pin `std::shared_ptr<const MemTable>` and `std::shared_ptr<const Version>` under a short mutex acquisition, then perform all SkipList traversal, Bloom probing, cache lookups, and disk I/O completely lock-free.
-
----
-
-## 2. InternalKey & MVCC Ordering
-
-```text
-+-----------------------+------------------------------+
-|  user_key (N bytes)   |  (sequence << 8) | type (8B) |
-+-----------------------+------------------------------+
-  type: 0x00 = kTypeDeletion (tombstone), 0x01 = kTypeValue
+```mermaid
+flowchart LR
+  W["WriteBatch"] --> Log["WAL record"]
+  Log --> M["Active MemTable"]
+  M -->|rotate| I["Immutable MemTable"]
+  I -->|flush| Zero["L0 · overlapping files"]
+  Zero -->|merge| Deeper["L1+ · disjoint ranges per level"]
+  Zero -.-> V["MANIFEST"]
+  Deeper -.-> V
+  R["Get at sequence S"] --> M
+  R --> I
+  R --> Select["Candidate files at S"]
+  Select --> Filter["Bloom filter"]
+  Filter -->|possible match| Index["Block index"]
+  Index --> Cache["Sharded cache"]
+  Cache -->|miss| File["SSTable data block"]
 ```
 
-`InternalKeyComparator` sorts by:
-1. `user_key` **ascending** (bytewise lexicographical)
-2. `trailer = (sequence << 8) | type` **descending** (newest mutation appears **first**)
+## 1. Publication and concurrency
 
-Seeking to `(user_key, (snapshot_seq << 8) | kTypeValue)` lands directly on the newest version visible at `snapshot_seq`.
+A native DB acquires `LOCK` with an exclusive Windows file handle or POSIX `flock`. The file may remain after close. Ownership follows the handle. Share one DB across threads and release snapshots before closing it. `DestroyDB` recursively removes a directory and must only be used on a closed, disposable database.
 
----
+The [writer](../src/db/db_impl.cc) serializes mutations under the DB mutex. It assigns a contiguous sequence interval to each nonempty `WriteBatch`, appends one logical WAL record unless disabled, then adds the entries to an arena-backed skip list. The published sequence advances only after the entire batch is installed. A reader with an earlier sequence cannot see a partial batch.
 
-## 3. SSTable (`.sst`) Binary Layout
+A write checks the buffer budget before appending. A nonempty table over budget becomes immutable and the writer rotates the WAL. One immutable table can await flush. If the next buffer fills before that flush finishes, writes wait. A new empty table can always accept its first batch, even if the arena allocation already exceeds the budget.
+
+The background worker builds new SSTables outside the DB mutex. Installation appends and syncs a version edit before publishing the new version. With background work disabled, the foreground flusher holds the mutex through the build to prevent duplicate installation.
+
+Readers briefly hold the DB mutex to pin the active and immutable MemTables, a file version and a sequence number. Skip-list pointers use acquire/release ordering. Cache operations lock one shard and SSTable seek/read pairs use a per-file mutex. Readers can finish against an old file version while the next one is installed.
+
+## 2. The read path
+
+An internal key is a byte string followed by a little-endian 64-bit tag.
 
 ```text
-+-------------------------------------------------------+
-| Data Block 0  | comp_type (1B) | masked_crc32c (4B)   |
-+-------------------------------------------------------+
-| Data Block 1  | comp_type (1B) | masked_crc32c (4B)   |
-+-------------------------------------------------------+
-| ...                                                   |
-+-------------------------------------------------------+
-| Filter Block  | kNone (1B)     | masked_crc32c (4B)   |
-|  (Kirsch-Mitzenmacher Double-Hashing Bloom Filter)    |
-+-------------------------------------------------------+
-| Index Block   | kNone (1B)     | masked_crc32c (4B)   |
-|  (last_internal_key -> varint BlockHandle(off, size)) |
-+-------------------------------------------------------+
-| Fixed 48-byte Footer                                  |
-|  [filter_handle | index_handle | zero pad | MAGIC 8B] |
-+-------------------------------------------------------+
-  MAGIC = 0x4B45535452454C31ULL ("KESTREL1")
+user_key | (sequence << 8) | type
+            56 bits          8 bits
 ```
 
-### Data Block Prefix Compression
-Within each 4 KiB Data Block, adjacent keys share common prefixes and are delta-encoded:
+The [comparator](../src/db/internal_key.h) orders user bytes ascending, then the entire tag descending. Type 0 is a deletion and type 1 is a value. Seeking to `(key, S, 1)` selects the newest mutation visible at snapshot sequence `S`.
+
+1. Search the active MemTable and then the immutable one, if present.
+2. Consider L0 files with overlapping key ranges, newest file number first.
+3. Binary-search each deeper level for at most one candidate file. The files within each such level have disjoint user-key ranges.
+4. For each candidate, probe its Bloom filter before searching the index. A possible match can require a data block. A visible tombstone terminates the search just as a visible value does.
+
+`ReadOptions::trace` points to a caller-owned [ReadTrace](../include/kestreldb/diagnostics.h). Every `Get` resets it. A probe reports the source, visible sequence, result and block source. Range-pruned files have no probe. The `file` label means the engine requested a file read, which may hit the OS page cache. `GetLiveFiles()` copies bounds and sizes from a pinned version without scanning values. Separate API calls can observe different versions under concurrent writes.
+
+## 3. SSTable layout
+
+All fixed-width integers use little-endian encoding. Each data block and each metadata block has a five-byte trailer. The masked CRC32C covers the stored block bytes and the compression byte.
+
 ```text
-Entry:   [shared: varint32][non_shared: varint32][val_len: varint32][key_delta][value]
-Trailer: [restart_offset_0: fixed32] ... [restart_offset_{R-1}: fixed32][num_restarts: fixed32]
+data block 0    | compression u8 | masked CRC32C u32
+...             |                |
+data block N    | compression u8 | masked CRC32C u32
+optional filter | 0              | masked CRC32C u32
+index           | 0              | masked CRC32C u32
+footer          | 48 bytes
 ```
-Every `block_restart_interval` (default 16) keys emits a full key (`shared = 0`) recorded in the restart array, enabling `O(log R)` binary search inside the block without decompressing earlier keys.
 
-### Built-in FastLZ77 Block Compression
-When `Options::compression == CompressionType::kFastLZ`, each Data Block is compressed with a zero-dependency 12-bit hash-table LZ77 encoder. If compression achieves less than 12.5% space reduction (e.g., encrypted or random data), KestrelDB automatically falls back to `CompressionType::kNone` to eliminate expansion overhead.
+- **Data.** A decoded block is a stream of entries followed by restart offsets and their count. Each entry holds three varint32 lengths (shared prefix, unshared suffix, value), the key suffix and the value. Each restart stores a full key. With the default interval of 16, a seek binary-searches restarts and then scans within a short region. The default block target is 4 KiB.
+- **Compression.** The [LZ77 codec](../src/util/compression.cc) prefixes the decoded length as a varint32. Literal runs store 1–128 bytes. Matches use lengths 4–131 and a 16-bit backward distance. The builder keeps compressed data only when it beats its one-eighth savings threshold.
+- **Filter.** A per-file Bloom bitset uses distinct user keys and double hashing. The final byte stores the probe count. The default is 10 bits per key. A missing filter disables the early rejection.
+- **Index.** Each entry maps a data block's last internal key to its offset and stored payload size, both varint64. A cache entry is keyed by file number and offset. Unverified reads do not populate the cache.
+- **Footer.** Two encoded handles (filter, index) and padding occupy 40 bytes. The last eight bytes encode the magic value `0x4B45535452454C31`. See [format.cc](../src/table/format.cc) and [table_builder.cc](../src/table/table_builder.cc).
 
----
+## 4. WAL, MANIFEST and recovery
 
-## 4. Write-Ahead Log (`.wal`) & Manifest Framing
+The [log codec](../src/db/wal.cc) frames both logs in 32 KiB blocks. Each physical record stores a seven-byte header and a payload.
 
-Both `.wal` files and `MANIFEST-xxxxxx` files share a 32 KiB block-framed log format:
 ```text
-Block (32,768 bytes):
-  +------------------+-------------+----------+----------------------+
-  | masked_crc32c 4B | length 2B   | type 1B  | payload (length B)   |
-  +------------------+-------------+----------+----------------------+
-  type: 1 = Full, 2 = First, 3 = Middle, 4 = Last
+masked CRC32C u32 | payload length u16 | type u8 | payload
 ```
-- Payloads larger than a single 32 KiB block are seamlessly split across `First -> Middle* -> Last` fragments.
-- On crash recovery, `wal::Reader` validates every fragment's Castagnoli CRC32C checksum and safely discards any torn/truncated tail record without losing previously committed writes.
-- `CURRENT` is updated atomically via write-to-temp + `fsync` + rename to point to the active `MANIFEST`.
 
----
+The checksum covers type and payload. Types are 1 (full), 2 (first), 3 (middle) and 4 (last). A fragmented record uses one first fragment, zero or more middle fragments and one last fragment. If fewer than seven bytes remain at a block boundary the writer pads the remaining space.
 
-## 5. Leveled Compaction Invariants
+A WAL batch contains the starting sequence (fixed64), count (fixed32) and the operations. Each operation has a one-byte type and a length-prefixed key. Puts also have a length-prefixed value. The length prefixes are varint32.
 
-- **L0** allows overlapping SSTables flushed directly from MemTables. When `|L0| >= l0_compaction_trigger` (default 4), L0 files are merged with overlapping L1 files into fresh non-overlapping L1 SSTables.
-- **L1 .. L6** enforce strict non-overlapping user-key ranges sorted by `smallest`, with exponential size budgets:
-  `budget(L_k) = l1_max_bytes * 10^(k - 1)`.
-- **User-key boundary invariant**: Output SSTable rotation at `max_file_size` never splits multiple MVCC versions of the same `user_key` across two files.
-- **Snapshot-safe garbage collection**:
-  - Obsolete versions of a key with `seq < newest_visible_to_oldest_snapshot` are pruned.
-  - Deletion tombstones are dropped **only** when compacting into a bottommost range with no overlapping files in deeper levels AND `tombstone_seq <= smallest_active_snapshot`.
+`CURRENT` names the active `MANIFEST-xxxxxx`. Its first record is a snapshot. Subsequent [version edits](../src/db/version_set.cc) record the active log number, next file number, flushed sequence and table additions or removals. Opening a store reconstructs the version and opens its live table indexes. It replays eligible WAL files in order, skipping sequences already installed in SSTables. Only after validation does it begin a fresh manifest. Recovered entries are flushed to L0 before the next active log is installed.
+
+| Condition | Behavior |
+| --- | --- |
+| Incomplete final header, payload or fragment chain | Ignore the incomplete logical record. |
+| Invalid fragment sequence or CRC mismatch in a complete record | Return corruption and stop recovery. |
+| Missing active WAL, empty manifest or inconsistent table size | Fail the open. |
+| Corrupt data block discovered during an iterator scan | Preserve the error through the level iterator and fail the compaction. |
+
+The default WAL writer flushes stdio. With `sync=true` it additionally requests `fsync` or `_commit` before acknowledging a batch. With `disable_wal=true` unflushed writes may disappear on reopen, including after a clean close. A snapshot is an in-process read view and does not survive reopen.
+
+The [recovery suite](../tests/test_recovery.cc) tests process exit without C++ destructors, truncated batches, checksum failures and concurrent flushes. The [browser experiment](https://chisa6-5.github.io/kestreldb/?lang=en#wal) truncates an actual virtual file after close. Neither models device caches or arbitrary power failure. In particular, POSIX directory entries are not explicitly synced after rename.
+
+## 5. Compaction rules
+
+- The default L0 trigger is four files. A step merges all current L0 files with overlapping L1 files. Higher levels select their largest file and overlapping destination files.
+- The default L1 budget is 10 MiB. Each deeper level grows by a factor of ten. The last level has no further destination.
+- [Output rotation](../src/db/compaction.cc) waits for a user-key boundary after the target file size is reached. A single key with many versions can exceed that target.
+- A merge retains versions newer than the oldest pinned snapshot and the first visible version at or below it. It can discard a visible tombstone only if no deeper file overlaps the compaction range. Hidden older versions can then be discarded too.
+- `CompactLevel(n)` runs one step without forcing a flush. `CompactAll()` flushes first and walks levels. It may leave a single file above empty lower levels. `bytes_compacted` counts input plus output bytes.
