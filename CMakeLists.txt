@@ -13,6 +13,8 @@ option(KESTRELDB_BUILD_TESTS "Build unit and integration tests" ON)
 option(KESTRELDB_BUILD_BENCHMARKS "Build benchmark suite" ON)
 option(KESTRELDB_BUILD_CLI "Build interactive CLI REPL" ON)
 
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
 find_package(Threads REQUIRED)
 
 set(KESTRELDB_SOURCES
@@ -41,7 +43,7 @@ target_compile_features(kestreldb PUBLIC cxx_std_20)
 target_include_directories(kestreldb
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-    $<INSTALL_INTERFACE:include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
   PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
@@ -49,10 +51,28 @@ target_link_libraries(kestreldb PUBLIC Threads::Threads)
 
 if(MSVC)
   target_compile_options(kestreldb PRIVATE /W4 /permissive- /utf-8)
-  target_compile_definitions(kestreldb PUBLIC _CRT_SECURE_NO_WARNINGS)
+  target_compile_definitions(kestreldb PRIVATE _CRT_SECURE_NO_WARNINGS)
 else()
   target_compile_options(kestreldb PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+set(KESTRELDB_INSTALL_CMAKEDIR "${CMAKE_INSTALL_LIBDIR}/cmake/KestrelDB")
+configure_package_config_file(
+  cmake/KestrelDBConfig.cmake.in "${CMAKE_CURRENT_BINARY_DIR}/KestrelDBConfig.cmake"
+  INSTALL_DESTINATION "${KESTRELDB_INSTALL_CMAKEDIR}")
+write_basic_package_version_file(
+  "${CMAKE_CURRENT_BINARY_DIR}/KestrelDBConfigVersion.cmake"
+  VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
+install(TARGETS kestreldb EXPORT KestrelDBTargets
+  ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+install(DIRECTORY include/kestreldb DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(EXPORT KestrelDBTargets NAMESPACE KestrelDB::
+  DESTINATION "${KESTRELDB_INSTALL_CMAKEDIR}")
+install(FILES
+  "${CMAKE_CURRENT_BINARY_DIR}/KestrelDBConfig.cmake"
+  "${CMAKE_CURRENT_BINARY_DIR}/KestrelDBConfigVersion.cmake"
+  DESTINATION "${KESTRELDB_INSTALL_CMAKEDIR}")
+install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/KestrelDB")
 
 if(KESTRELDB_BUILD_CLI)
   add_executable(kestreldb-cli cli/main.cc)
@@ -73,6 +93,10 @@ if(KESTRELDB_BUILD_TESTS)
     add_test(NAME test_${test_name} COMMAND test_${test_name})
     set_tests_properties(test_${test_name} PROPERTIES TIMEOUT 90)
   endforeach()
+  add_executable(test_trace_example examples/trace/main.cc)
+  target_link_libraries(test_trace_example PRIVATE KestrelDB::kestreldb)
+  add_test(NAME trace_example COMMAND test_trace_example)
+  set_tests_properties(trace_example PROPERTIES TIMEOUT 30)
   add_test(NAME process_write COMMAND test_recovery --write-and-exit)
   add_test(NAME process_reopen COMMAND test_recovery --check-after-exit)
   set_tests_properties(process_write PROPERTIES FIXTURES_SETUP crashed_db TIMEOUT 30)
