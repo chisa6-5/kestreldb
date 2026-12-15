@@ -23,7 +23,7 @@ The [lab](lab/README.md) runs the same C++ engine as the CLI, compiled to WebAss
 | [Read a deleted key](https://chisa6-5.github.io/kestreldb/?lang=en) | Select `0612`. The latest read stops at a tombstone. Switch to **Snapshot · 500** to recover the older value, then flush and compact with the snapshot pinned. |
 | [Cut a write-ahead log](https://chisa6-5.github.io/kestreldb/?lang=en#wal) | Choose **1 byte short** and then **Complete log**. The same three mutations go from zero visible updates to all three. Each change truncates a file and reopens a separate database. |
 
-[Download the single-file lab](https://github.com/chisa6-5/kestreldb/raw/refs/heads/gh-pages/index.html) to run it offline.
+[Download the offline ZIP](https://github.com/chisa6-5/kestreldb/archive/refs/heads/gh-pages.zip), extract it and open `index.html`. All code is embedded in that one file.
 
 ## Build and run
 

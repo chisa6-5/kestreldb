@@ -15,7 +15,7 @@
 
 ## 三个可以动手验证的实验
 
-[在线实验室](https://chisa6-5.github.io/kestreldb/?lang=zh) 和命令行工具使用同一份 C++ 引擎。浏览器通过 WebAssembly 执行代码，数据保存在当前标签页的内存文件系统中。刷新即可重置，也可以[下载单文件离线版](https://github.com/chisa6-5/kestreldb/raw/refs/heads/gh-pages/index.html)。
+[在线实验室](https://chisa6-5.github.io/kestreldb/?lang=zh) 和命令行工具使用同一份 C++ 引擎。浏览器通过 WebAssembly 执行代码，数据保存在当前标签页的内存文件系统中。刷新即可重置，也可以[下载离线包](https://github.com/chisa6-5/kestreldb/archive/refs/heads/gh-pages.zip)，解压后打开 `index.html`。
 
 | 操作 | 看什么 |
 | --- | --- |
