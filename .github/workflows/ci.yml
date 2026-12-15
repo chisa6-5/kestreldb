@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: GCC / Linux
+            os: ubuntu-latest
+            cxx: g++
+            config: Release
+          - name: Clang / ASan + UBSan
+            os: ubuntu-latest
+            cxx: clang++
+            config: Debug
+            flags: -fsanitize=address,undefined -fno-omit-frame-pointer
+          - name: AppleClang / macOS
+            os: macos-latest
+            cxx: clang++
+            config: Release
+          - name: MSVC / Windows
+            os: windows-latest
+            cxx: cl
+            config: Release
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Configure
+        env:
+          CXX: ${{ matrix.cxx }}
+          CXXFLAGS: ${{ matrix.flags }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+      - name: Build
+        run: cmake --build build --config ${{ matrix.config }} --parallel 4
+      - name: Test
+        env:
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build -C ${{ matrix.config }} --output-on-failure
+      - name: Smoke-test the benchmark
+        if: matrix.config == 'Release'
+        shell: bash
+        run: |
+          binary=./build/kestreldb-bench
+          if [[ "$RUNNER_OS" == Windows ]]; then binary=./build/Release/kestreldb-bench.exe; fi
+          "$binary" 10000 --json > smoke.json
+          python3 -c "import json; assert len(json.load(open('smoke.json'))['workloads']) == 6"
+
+  browser:
+    name: WebAssembly / recovery and read paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build and test the browser module
+        run: |
+          git clone --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 4.0.23
+          "$RUNNER_TEMP/emsdk/emsdk" activate 4.0.23
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=MinSizeRel
+          cmake --build build-web --target kestrel-lab --parallel 4
+          node lab/smoke.cjs build-web/kestrel-lab.js
+          python3 lab/pack.py build-web/kestrel-lab.js build-web/index.html
