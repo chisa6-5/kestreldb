@@ -169,12 +169,13 @@ Status Table::Open(const Options& options, uint64_t file_number,
                    std::shared_ptr<Table>* table_out) {
   table_out->reset();
   std::error_code ec;
-  const uint64_t file_size = std::filesystem::file_size(file_path, ec);
+  const auto path = env::NativePath(file_path);
+  const uint64_t file_size = std::filesystem::file_size(path, ec);
   if (ec || file_size < Footer::kEncodedLength) {
     return Status::Corruption("SSTable too short or unreadable: " + file_path);
   }
 
-  FILE* f = std::fopen(file_path.c_str(), "rb");
+  FILE* f = env::OpenFile(path, env::FileMode::kRead);
   if (!f) {
     return Status::IOError("Failed to open SSTable: " + file_path);
   }

@@ -16,6 +16,7 @@ namespace kestreldb {
 // All public methods are thread-safe.
 class DB {
  public:
+  // Database paths are UTF-8 on Windows and native byte strings on POSIX.
   static Status Open(const Options& options, const std::string& path,
                      std::unique_ptr<DB>* db_out);
 

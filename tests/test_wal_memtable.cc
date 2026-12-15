@@ -101,7 +101,7 @@ TEST(MemTableMvccAndTombstones) {
 }
 
 TEST(WalFragmentationAndTornTailCrashRecovery) {
-  auto tmp_dir = std::filesystem::current_path() / ".kestreldb_tmp";
+  auto tmp_dir = std::filesystem::path(".kestreldb_tmp");
   std::error_code ec;
   std::filesystem::create_directories(tmp_dir, ec);
   const std::string wal_path = (tmp_dir / "kestreldb_test_wal.wal").string();

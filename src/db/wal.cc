@@ -14,7 +14,8 @@ Writer::~Writer() { Close(); }
 
 Status Writer::Open(const std::string& path, bool append) {
   Close();
-  file_ = std::fopen(path.c_str(), append ? "ab" : "wb");
+  file_ = env::OpenFile(env::NativePath(path), append ? env::FileMode::kAppend
+                                                  : env::FileMode::kWrite);
   if (!file_) {
     return Status::IOError("Failed to open WAL for writing: " + path);
   }
@@ -131,7 +132,7 @@ Status Reader::Open(const std::string& path) {
     std::fclose(file_);
     file_ = nullptr;
   }
-  file_ = std::fopen(path.c_str(), "rb");
+  file_ = env::OpenFile(env::NativePath(path), env::FileMode::kRead);
   if (!file_) {
     return Status::IOError("Failed to open WAL for reading: " + path);
   }

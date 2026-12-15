@@ -6,6 +6,7 @@
 #include <string>
 
 #include "kestreldb/status.h"
+#include "util/path.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -49,7 +50,7 @@ class DirectoryLock {
     fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0644);
     if (fd_ >= 0 && ::flock(fd_, LOCK_EX | LOCK_NB) == 0) return Status::OK();
 #endif
-    return Status::IOError("Cannot lock database directory: " + dir.string());
+    return Status::IOError("Cannot lock database directory: " + PathString(dir));
 #endif
   }
 
@@ -96,13 +97,13 @@ inline bool SeekFile(FILE* f, uint64_t offset) {
 
 inline Status WriteStringToFileSync(const std::filesystem::path& path,
                                     const std::string& data) {
-  FILE* f = std::fopen(path.string().c_str(), "wb");
+  FILE* f = OpenFile(path, FileMode::kWrite);
   if (!f) {
-    return Status::IOError("Failed to open file for writing: " + path.string());
+    return Status::IOError("Failed to open file for writing: " + PathString(path));
   }
   if (!data.empty() && std::fwrite(data.data(), 1, data.size(), f) != data.size()) {
     std::fclose(f);
-    return Status::IOError("Failed to write file: " + path.string());
+    return Status::IOError("Failed to write file: " + PathString(path));
   }
   Status s = SyncFile(f);
   std::fclose(f);
@@ -117,9 +118,9 @@ inline Status AtomicWriteFile(const std::filesystem::path& target,
   if (!s.ok()) return s;
 
 #ifdef _WIN32
-  if (!MoveFileExA(tmp.string().c_str(), target.string().c_str(),
+  if (!MoveFileExW(tmp.c_str(), target.c_str(),
                    MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-    return Status::IOError("MoveFileExA atomic rename failed");
+    return Status::IOError("MoveFileExW atomic rename failed");
   }
   return Status::OK();
 #else

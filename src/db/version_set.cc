@@ -168,19 +168,19 @@ class LevelFileIterator : public Iterator {
 }  // namespace
 
 std::string TableFileName(const std::string& db_path, uint64_t number) {
-  return (std::filesystem::path(db_path) / (FormatNumber(number) + ".sst")).string();
+  return env::PathString(env::NativePath(db_path) / (FormatNumber(number) + ".sst"));
 }
 
 std::string WalFileName(const std::string& db_path, uint64_t number) {
-  return (std::filesystem::path(db_path) / (FormatNumber(number) + ".wal")).string();
+  return env::PathString(env::NativePath(db_path) / (FormatNumber(number) + ".wal"));
 }
 
 std::string ManifestFileName(const std::string& db_path, uint64_t number) {
-  return (std::filesystem::path(db_path) / ("MANIFEST-" + FormatNumber(number))).string();
+  return env::PathString(env::NativePath(db_path) / ("MANIFEST-" + FormatNumber(number)));
 }
 
 std::string CurrentFileName(const std::string& db_path) {
-  return (std::filesystem::path(db_path) / "CURRENT").string();
+  return env::PathString(env::NativePath(db_path) / "CURRENT");
 }
 
 std::unique_ptr<Iterator> NewLevelFileIterator(
@@ -452,13 +452,13 @@ Status VersionSet::InitNewDB() {
   if (!s.ok()) return s;
 
   std::string manifest_name = "MANIFEST-" + FormatNumber(manifest_file_number_) + "\n";
-  return env::AtomicWriteFile(CurrentFileName(db_path_), manifest_name);
+  return env::AtomicWriteFile(env::NativePath(CurrentFileName(db_path_)), manifest_name);
 }
 
 Status VersionSet::Recover() {
   std::string manifest_name;
   {
-    std::ifstream cur_in(CurrentFileName(db_path_));
+    std::ifstream cur_in(env::NativePath(CurrentFileName(db_path_)));
     if (!cur_in) {
       return Status::IOError("CURRENT file missing");
     }
@@ -474,7 +474,7 @@ Status VersionSet::Recover() {
   }
 
   std::string manifest_path =
-      (std::filesystem::path(db_path_) / manifest_name).string();
+      env::PathString(env::NativePath(db_path_) / manifest_name);
   wal::Reader reader;
   Status s = reader.Open(manifest_path);
   if (!s.ok()) return s;
@@ -571,7 +571,7 @@ Status VersionSet::StartManifest() {
   if (!s.ok()) return s;
 
   std::string new_current = "MANIFEST-" + FormatNumber(manifest_file_number_) + "\n";
-  return env::AtomicWriteFile(CurrentFileName(db_path_), new_current);
+  return env::AtomicWriteFile(env::NativePath(CurrentFileName(db_path_)), new_current);
 }
 
 Status VersionSet::WriteSnapshotToManifest(wal::Writer* log) {

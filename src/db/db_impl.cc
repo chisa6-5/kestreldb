@@ -434,22 +434,23 @@ class DBImpl : public DB {
 
 Status DBImpl::Init() {
   std::error_code ec;
-  const bool dir_exists = std::filesystem::exists(db_path_, ec);
+  const auto dir = env::NativePath(db_path_);
+  const bool dir_exists = std::filesystem::exists(dir, ec);
   if (ec) return Status::IOError(ec.message());
   if (!dir_exists && !options_.create_if_missing) {
     return Status::InvalidArgument("Database does not exist: " + db_path_);
   }
 
   if (!dir_exists) {
-    std::filesystem::create_directories(db_path_, ec);
+    std::filesystem::create_directories(dir, ec);
     if (ec) {
       return Status::IOError("Failed to create DB directory: " + ec.message());
     }
   }
 
-  Status s = directory_lock_.Acquire(db_path_);
+  Status s = directory_lock_.Acquire(dir);
   if (!s.ok()) return s;
-  const bool current_exists = std::filesystem::exists(CurrentFileName(db_path_), ec);
+  const bool current_exists = std::filesystem::exists(dir / "CURRENT", ec);
   if (ec) return Status::IOError(ec.message());
   if (current_exists && options_.error_if_exists) {
     return Status::InvalidArgument("Database already exists: " + db_path_);
@@ -494,14 +495,14 @@ Status DBImpl::Init() {
 Status DBImpl::RecoverWalsLocked() {
   std::vector<uint64_t> wal_numbers;
   std::error_code ec;
-  std::filesystem::directory_iterator files(db_path_, ec);
+  std::filesystem::directory_iterator files(env::NativePath(db_path_), ec);
   for (; !ec && files != std::filesystem::directory_iterator(); files.increment(ec)) {
     const auto& entry = *files;
     if (!entry.is_regular_file(ec)) {
       if (ec) break;
       continue;
     }
-    const std::string fname = entry.path().filename().string();
+    const std::string fname = env::PathString(entry.path().filename());
     if (fname.size() > 4 && fname.ends_with(".wal") &&
         fname.find_first_not_of("0123456789") == fname.size() - 4) {
       try {
@@ -795,7 +796,7 @@ void DBImpl::CleanupObsoleteFilesLocked() {
     }
     if (block_cache_) block_cache_->EvictFile(fnum);
     std::error_code ec;
-    const std::string path = TableFileName(db_path_, fnum);
+    const auto path = env::NativePath(TableFileName(db_path_, fnum));
     if (!std::filesystem::exists(path, ec) || std::filesystem::remove(path, ec)) {
       it = pending_delete_ssts_.erase(it);
     } else {
@@ -811,7 +812,7 @@ void DBImpl::CleanupObsoleteFilesLocked() {
       continue;
     }
     std::error_code ec;
-    const std::string path = WalFileName(db_path_, lnum);
+    const auto path = env::NativePath(WalFileName(db_path_, lnum));
     if (!std::filesystem::exists(path, ec) || std::filesystem::remove(path, ec)) {
       it = pending_delete_wals_.erase(it);
     } else {
@@ -1048,7 +1049,12 @@ Status DB::Open(const Options& options, const std::string& path,
     return Status::InvalidArgument("Invalid database path or storage options");
   }
   auto impl = std::make_unique<DBImpl>(options, path);
-  Status s = impl->Init();
+  Status s;
+  try {
+    s = impl->Init();
+  } catch (const std::filesystem::filesystem_error& e) {
+    return Status::IOError(e.what());
+  }
   if (!s.ok()) return s;
   *db_out = std::move(impl);
   return Status::OK();
@@ -1056,10 +1062,11 @@ Status DB::Open(const Options& options, const std::string& path,
 
 Status DB::DestroyDB(const std::string& path) {
   std::error_code ec;
-  if (!std::filesystem::exists(path, ec)) {
-    return Status::OK();
+  try {
+    std::filesystem::remove_all(env::NativePath(path), ec);
+  } catch (const std::filesystem::filesystem_error& e) {
+    return Status::IOError(e.what());
   }
-  std::filesystem::remove_all(path, ec);
   if (ec) {
     return Status::IOError("Failed to destroy DB: " + ec.message());
   }

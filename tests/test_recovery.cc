@@ -55,6 +55,29 @@ void FlipByte(const fs::path& path, std::streamoff offset) {
   ASSERT_TRUE(f.put(byte ^ 0x40));
 }
 
+TEST(UnicodeDirectorySupportsFlushAndRecovery) {
+  const auto path = fs::path(".kestreldb_tmp") / u8"\u6570\u636e \u5e93-\u03b1";
+  const auto bytes = path.u8string();
+  const std::string dir(bytes.begin(), bytes.end());
+  ASSERT_OK(DB::DestroyDB(dir));
+  std::unique_ptr<DB> db;
+  ASSERT_OK(DB::Open({}, dir, &db));
+  ASSERT_OK(db->Put({}, "base", "from table"));
+  ASSERT_OK(db->CompactAll());
+  ASSERT_OK(db->Put({.sync = true}, "new", "from log"));
+  db.reset();
+  ASSERT_TRUE(fs::exists(path / "CURRENT"));
+  ASSERT_OK(DB::Open({.create_if_missing = false}, dir, &db));
+  std::string value;
+  ASSERT_OK(db->Get({}, "base", &value));
+  ASSERT_EQ(value, "from table");
+  ASSERT_OK(db->Get({}, "new", &value));
+  ASSERT_EQ(value, "from log");
+  db.reset();
+  ASSERT_OK(DB::DestroyDB(dir));
+  ASSERT_TRUE(!fs::exists(path));
+}
+
 TEST(CorruptWalMustNotEraseLaterWrites) {
   Fixture f;
   ASSERT_OK(f.db->Put({}, "a", "one"));

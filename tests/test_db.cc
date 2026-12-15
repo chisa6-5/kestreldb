@@ -18,7 +18,7 @@ using namespace kestreldb;
 namespace {
 
 std::string TempDBPath(const std::string& name) {
-  auto root = std::filesystem::current_path() / ".kestreldb_tmp";
+  auto root = std::filesystem::path(".kestreldb_tmp");
   std::error_code ec;
   std::filesystem::create_directories(root, ec);
   auto p = root / ("kestreldb_test_" + name);

@@ -6,6 +6,7 @@ BUILD    := build
 
 ifeq ($(OS),Windows_NT)
   EXE := .exe
+  CLI_LDFLAGS := -municode
 else
   EXE :=
 endif
@@ -53,7 +54,7 @@ $(LIB_A): $(LIB_OBJS)
 	$(AR) rcs $@ $^
 
 $(CLI_BIN): cli/main.cc $(LIB_A)
-	$(CXX) $(CXXFLAGS) $(INCLUDES) cli/main.cc $(LIB_A) -o $@
+	$(CXX) $(CXXFLAGS) $(INCLUDES) $(CLI_LDFLAGS) cli/main.cc $(LIB_A) -o $@
 
 $(BENCH_BIN): benchmarks/bench_main.cc $(LIB_A)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) benchmarks/bench_main.cc $(LIB_A) -o $@

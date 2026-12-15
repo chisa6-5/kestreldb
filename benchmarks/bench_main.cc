@@ -147,7 +147,7 @@ int main(int argc, char** argv) {
   const size_t val_size = 100;
   const size_t entry_bytes = 16 + val_size;
 
-  auto bench_root = std::filesystem::current_path() / ".kestreldb_tmp";
+  auto bench_root = std::filesystem::path(".kestreldb_tmp");
   std::error_code ec;
   std::filesystem::create_directories(bench_root, ec);
   const std::string db_dir = (bench_root / ("bench-" +

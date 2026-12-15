@@ -1,4 +1,5 @@
 #include <chrono>
+#include <filesystem>
 #include <iomanip>
 #include <iostream>
 #include <map>
@@ -95,8 +96,14 @@ void PrintStats(const DBStats& st) {
 
 }  // namespace
 
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+  const auto path = std::filesystem::path(argc > 1 ? argv[1] : L"./kestreldb_data").u8string();
+  const std::string db_path(path.begin(), path.end());
+#else
 int main(int argc, char** argv) {
-  std::string db_path = (argc > 1) ? argv[1] : "./kestreldb_data";
+  const std::string db_path = (argc > 1) ? argv[1] : "./kestreldb_data";
+#endif
 
   Options opts;
   opts.create_if_missing = true;

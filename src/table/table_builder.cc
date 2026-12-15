@@ -17,7 +17,7 @@ TableBuilder::TableBuilder(const Options& options, const std::string& file_path)
       file_path_(file_path),
       data_block_(options.block_restart_interval),
       index_block_(1) {
-  file_ = std::fopen(file_path_.c_str(), "wb");
+  file_ = env::OpenFile(env::NativePath(file_path_), env::FileMode::kWrite);
   if (!file_) {
     status_ = Status::IOError("Failed to create SSTable: " + file_path_);
   }
@@ -177,7 +177,7 @@ void TableBuilder::Abandon() {
     file_ = nullptr;
   }
   std::error_code ec;
-  std::filesystem::remove(file_path_, ec);
+  std::filesystem::remove(env::NativePath(file_path_), ec);
 }
 
 }  // namespace kestreldb
